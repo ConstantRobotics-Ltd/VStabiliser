@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.13)
 ## LIBRARY-PROJECT
 ## name and version
 ################################################################################
-project(VStabiliser VERSION 2.6.2 LANGUAGES CXX)
+project(VStabiliser VERSION 2.6.3 LANGUAGES CXX)
 
 
 

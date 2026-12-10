@@ -284,7 +284,8 @@ bool rapidpixel::VStabiliserParams::encode(
     {
         if (selected[i])
         {
-            data[PARAMS_MASK_POS + maskByteIndex(i)] |= maskBit(i);
+            uint8_t& maskByte = data[PARAMS_MASK_POS + maskByteIndex(i)];
+            maskByte = static_cast<uint8_t>(maskByte | maskBit(i));
         }
     }
 
