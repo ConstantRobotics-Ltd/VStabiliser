@@ -2,7 +2,7 @@
 
 
 
-# **VStabiliser interface C++ library**
+# **VStabiliser C++ library**
 
 **v2.6.3**
 
@@ -22,18 +22,19 @@
   - [getParams method](#getparams-method)
   - [executeCommand method](#executecommand-method)
   - [stabilise method](#stabilise-method)
-  - [getOffsets methods](#getoffsets-methods)
+  - [getOffsets method](#getoffsets-method)
   - [encodeSetParamCommand method](#encodesetparamcommand-method)
   - [encodeCommand method](#encodecommand-method)
   - [decodeCommand method](#decodecommand-method)
   - [decodeAndExecuteCommand method](#decodeandexecutecommand-method)
 - [Data structures](#data-structures)
-  - [VStabiliserParam enum](#vstabiliserparam-enum)
   - [VStabiliserCommand enum](#vstabilisercommand-enum)
+  - [VStabiliserParam enum](#vstabiliserparam-enum)
+  - [VStabiliserParamsMask struct](#vstabiliserparamsmask-struct)
 - [VStabiliserParams class description](#vstabiliserparams-class-description)
   - [VStabiliserParams class declaration](#vstabiliserparams-class-declaration)
-  - [Serialize video stabiliser params](#serialize-video-stabiliser-params)
-  - [Deserialize video stabiliser params](#deserialize-video-stabiliser-params)
+  - [Serialize params](#serialize-params)
+  - [Deserialize params](#deserialize-params)
   - [Read params from JSON file and write to JSON file](#read-params-from-json-file-and-write-to-json-file)
 - [Build and connect to your project](#build-and-connect-to-your-project)
   - [Build stand alone](#build-stand-alone)
@@ -41,12 +42,13 @@
   - [Connect to your project](#connect-to-your-project)
 - [Portability](#portability)
 - [How to make custom implementation](#how-to-make-custom-implementation)
+- [Example](#example)
 
 
 
 # Overview
 
-**VStabiliser** C++ library provides standard interface as well as defines data structures and rules for different implementation of video stabilization algorithms. **VStabiliser** interface class does nothing, just provides interface, defines data structures and provides methods to encode/decode commands and encode/decode params. Different video stabilizer classes inherit interface from **VStabiliser** C++ class. **VStabiliser.h** file contains list of data structures ([VStabiliserCommand](#vstabilisercommand-enum) enum, [VStabiliserParam](#vstabiliserparam-enum) enum and [VStabiliserParams](#vstabiliserparams-class-description) class) and **VStabiliser** class declaration. [VStabiliserCommand](#vstabilisercommand-enum) enum contains IDs of commands supported by **VStabiliser** class. [VStabiliserParam](#vstabiliserparam-enum) enum contains IDs of params supported by **VStabiliser** class. [VStabiliserParams](#vstabiliserparams-class-description) class contains fields for video stabilizer params values and provides methods to encode/decode and read/write params from JSON file. All video stabilizers should include params and commands listed in **VStabiliser.h** file. **VStabiliser** class depends on two SDK libraries: [Frame](https://rapidpixel.constantrobotics.com/docs/Service/Frame.html) (describes video frame data structure) and [ConfigReader](https://rapidpixel.constantrobotics.com/docs/Service/ConfigReader.html) (provides methods to read/write JSON config files). The libraries are not part of the repository (see [Build and connect to your project](#build-and-connect-to-your-project) section). It uses C++17 standard.
+The **VStabiliser** library is the common interface of video stabilisers. A video stabiliser is a class which removes the unwanted motion of a camera from a video: it calculates the motion of the image between the video frames and moves the image of every video frame in the opposite direction. It inherits the **VStabiliser** class, and a program uses all video stabilisers with the same methods, commands and parameters: a program which works with one video stabiliser works with another one. The **VStabiliser** class has no stabilisation algorithm. The library also encodes commands and parameters into data and decodes them, for example to control a video stabiliser from another computer, and reads and writes the parameters in the JSON format. The file **VStabiliser.h** declares the **VStabiliser** class, the enumerations [VStabiliserCommand](#vstabilisercommand-enum) (IDs of the commands) and [VStabiliserParam](#vstabiliserparam-enum) (IDs of the parameters), the class [VStabiliserParams](#vstabiliserparams-class-description) (values of all parameters) and the structure [VStabiliserParamsMask](#vstabiliserparamsmask-struct). The library uses the C++17 standard and depends on the libraries [Frame](https://rapidpixel.constantrobotics.com/docs/Service/Frame.html) (video frames) and [ConfigReader](https://rapidpixel.constantrobotics.com/docs/Service/ConfigReader.html) (parameters in the JSON format). It is built with CMake for Linux (GCC and Clang) and for Windows (MSVC) and needs no other software in the operating system.
 
 **VStabiliser** is general-purpose software: it is not tied to any sector or application, and the developer of a program decides what the program does with it.
 
@@ -76,31 +78,38 @@
 | 2.6.3   | 10.12.2026   | - No warning of GCC 9 (-Wconversion): the bit of the parameters mask is set with an explicit conversion; the behavior is unchanged. |
 
 
+
 # Library files
 
-The library is supplied as source code only. The user is provided with a set of files in the form of a CMake project (repository). The repository structure is shown below:
+The library is a CMake project. The files of the repository:
 
 ```xml
-.gitignore ------------------------- Git ignore file.
-CMakeLists.txt --------------------- Main CMake file of the library.
-README.md -------------------------- Description of the library.
-example ---------------------------- Folder with custom video stabilizer class.
-    CMakeLists.txt ----------------- CMake file for custom video stabilizer class.
-    CustomVStabiliser.cpp ---------- Source code file of the CustomVStabiliser class.
-    CustomVStabiliser.h ------------ Header with CustomVStabiliser class declaration.
-    CustomVStabiliserVersion.h ----- Header file which includes CustomVStabiliser version.
-    CustomVStabiliserVersion.h.in -- CMake service file to generate version file.
-static ----------------------------- Folder with images for the description.
-    vstabiliser_web_logo.png ------- Logo of the library.
-test ------------------------------- Folder with test application.
-    CMakeLists.txt ----------------- CMake file for test application.
-    main.cpp ----------------------- Source code file of test application.
-src -------------------------------- Folder with source code of the library.
-    CMakeLists.txt ----------------- CMake file of the library.
-    VStabiliser.cpp ---------------- Source code file of the library.
-    VStabiliser.h ------------------ Header file which includes VStabiliser class declaration.
-    VStabiliserVersion.h ----------- Header file which includes version of the library.
-    VStabiliserVersion.h.in -------- CMake service file to generate version file.
+CMakeLists.txt ----------------------- Main CMake file of the repository.
+README.md ---------------------------- Documentation of the library.
+.clang-tidy -------------------------- Configuration of the static analysis.
+.gitignore --------------------------- List of files which are not stored in the repository.
+src ---------------------------------- Source code of the library.
+    CMakeLists.txt ------------------- CMake file of the library.
+    VStabiliser.h -------------------- Header file with the interface class and the data structures.
+    VStabiliser.cpp ------------------ Source code file of the library.
+    VStabiliserVersion.h ------------- Header file with the version of the library.
+    VStabiliserVersion.h.in ---------- File for CMake to generate the version header file.
+test --------------------------------- Test application.
+    CMakeLists.txt ------------------- CMake file of the test application.
+    main.cpp ------------------------- Source code file of the test application.
+    fuzz ----------------------------- Fuzz targets.
+        CMakeLists.txt --------------- CMake file of the fuzz targets.
+        FuzzDecode.cpp --------------- Fuzz target of the VStabiliserParams::decode(...) method.
+        FuzzDecodeCommand.cpp -------- Fuzz target of the VStabiliser::decodeCommand(...) method.
+example ------------------------------ Example of a video stabiliser and of its usage.
+    CMakeLists.txt ------------------- CMake file of the example.
+    CustomVStabiliser.h -------------- Header file of the example of a video stabiliser.
+    CustomVStabiliser.cpp ------------ Source code file of the example of a video stabiliser.
+    CustomVStabiliserVersion.h ------- Header file with the version of the example.
+    CustomVStabiliserVersion.h.in ---- File for CMake to generate the version header file.
+    main.cpp ------------------------- Source code file of the program which uses the video stabiliser.
+static ------------------------------- Images of the documentation.
+    vstabiliser_web_logo.png --------- Image at the beginning of this document.
 ```
 
 
@@ -111,157 +120,162 @@ src -------------------------------- Folder with source code of the library.
 
 ## VStabiliser class declaration
 
-**VStabiliser.h** file contains **VStabiliser** class declaration. Class declaration:
+The **VStabiliser** class is declared in the **VStabiliser.h** file in the namespace **rapidpixel**. It is an abstract class without data: a program makes an object of a class which inherits it (see [How to make custom implementation](#how-to-make-custom-implementation)). The static methods can be called from any thread and do not wait. The other methods are defined by the video stabiliser: the methods **setParam(...)**, **getParam(...)**, **getParams(...)**, **executeCommand(...)**, **getOffsets(...)** and **decodeAndExecuteCommand(...)** must be safe for calls from several threads, and how long a method can wait depends on the video stabiliser. Class declaration:
 
 ```cpp
-namespace rapidpixel
-{
-/// Video stabiliser interface class.
 class VStabiliser
 {
 public:
 
-    /// Class destructor.
-    virtual ~VStabiliser();
+    /// Destructor.
+    virtual ~VStabiliser() = default;
 
-    /// Get string of current class version.
-    static std::string getVersion();
+    /// Get the version of the library.
+    [[nodiscard]] static std::string getVersion();
 
-    /// Init all video stabiliser params by params structure.
-    virtual bool initVStabiliser(const VStabiliserParams& params) = 0;
+    /// Initialize the video stabiliser with a set of params.
+    [[nodiscard]] virtual bool initVStabiliser(
+            const VStabiliserParams& params) = 0;
 
-    /// Set param.
-    virtual bool setParam(VStabiliserParam id, float value) = 0;
+    /// Set the value of a param.
+    [[nodiscard]] virtual bool setParam(VStabiliserParam id, float value) = 0;
 
-    /// Get param.
-    virtual float getParam(VStabiliserParam id) = 0;
+    /// Get the value of a param.
+    [[nodiscard]] virtual float getParam(VStabiliserParam id) = 0;
 
-    /// Get params.
+    /// Get all params.
     virtual void getParams(VStabiliserParams& params) = 0;
 
-    /// Execute command.
-    virtual bool executeCommand(VStabiliserCommand id, float value = 0.0f) = 0;
+    /// Execute a command.
+    [[nodiscard]] virtual bool executeCommand(
+            VStabiliserCommand id, float value = 0.0f) = 0;
 
-    /// Stabilise video frame.
-    virtual bool stabilise(rapidpixel::Frame& src, rapidpixel::Frame& dst) = 0;
+    /// Stabilise a video frame.
+    [[nodiscard]] virtual bool stabilise(Frame& src, Frame& dst) = 0;
 
-    /// Get offsets: horizontal, vertical and rotation.
+    /// Get the offsets which the video stabiliser applied to the last processed
+    /// video frame.
     virtual void getOffsets(float& dX, float& dY, float& dA) = 0;
 
-    /// Encode set param command.
+    /// Encode a command which sets a param.
     static void encodeSetParamCommand(
-            uint8_t* data, int& size, VStabiliserParam id, float value);
+            uint8_t* data, int32_t& size, VStabiliserParam id, float value);
 
-    /// Encode command.
+    /// Encode a command.
     static void encodeCommand(
-            uint8_t* data, int& size, VStabiliserCommand id, float value = 0.0f);
+            uint8_t* data, int32_t& size, VStabiliserCommand id,
+            float value = 0.0f);
 
-    /// Decode command.
-    static int decodeCommand(uint8_t* data,
-                             int size,
-                             VStabiliserParam& paramId,
-                             VStabiliserCommand& commandId,
-                             float& value);
+    /// Decode a command encoded by encodeCommand(...) or
+    /// encodeSetParamCommand(...) method.
+    [[nodiscard]] static int32_t decodeCommand(
+            uint8_t* data, int32_t size, VStabiliserParam& paramId,
+            VStabiliserCommand& commandId, float& value);
 
-    /// Decode and execute command.
-    virtual bool decodeAndExecuteCommand(uint8_t* data, int size) = 0;
+    /// Decode a command and execute it: a command is executed as
+    /// executeCommand(...) does, a param is set as setParam(...) does.
+    [[nodiscard]] virtual bool decodeAndExecuteCommand(
+            uint8_t* data, int32_t size) = 0;
 
 protected:
 
-    /// Default constructor. The class can be used as a base only.
+    /// Default constructor.
     VStabiliser() = default;
 
     /// Copy constructor.
-    VStabiliser(const VStabiliser& src) = default;
+    VStabiliser(const VStabiliser&) = default;
 
     /// Move constructor.
-    VStabiliser(VStabiliser&& src) = default;
+    VStabiliser(VStabiliser&&) noexcept = default;
 
     /// Copy assignment operator.
-    VStabiliser& operator=(const VStabiliser& src) = default;
+    VStabiliser& operator=(const VStabiliser&) & = default;
 
     /// Move assignment operator.
-    VStabiliser& operator=(VStabiliser&& src) = default;
+    VStabiliser& operator=(VStabiliser&&) & noexcept = default;
 };
-}
 ```
 
 
 
 ## getVersion method
 
-The **getVersion()** method return string of current version of **VStabiliser** class. Method declaration:
+The **getVersion()** method returns the version of the library. The method is static: it is called without an object of the class, from any thread. A video stabiliser can have a method **getVersion()** of its own for its own version. Method declaration:
 
 ```cpp
-static std::string getVersion();
+[[nodiscard]] static std::string getVersion();
 ```
 
-Method can be used without **VStabiliser** class instance. Example:
+**Returns:** string of the version in the form "MAJOR.MINOR.PATCH".
+
+Example:
 
 ```cpp
-std::cout << "VStabiliser class version: " << rapidpixel::VStabiliser::getVersion() << std::endl;
+std::cout << "VStabiliser version: " << rapidpixel::VStabiliser::getVersion()
+          << std::endl;
 ```
 
 Console output:
 
 ```bash
-VStabiliser class version: 2.6.3
+VStabiliser version: 2.6.3
 ```
 
 
 
 ## initVStabiliser method
 
-The **initVStabiliser(...)** method initializes video stabilizer by set of parameters. Method copies all video stabilizer parameter to internal variables. Method declaration:
+The **initVStabiliser(...)** method initializes the video stabiliser with a set of parameters. The video stabiliser copies the values. A program calls the method before the [stabilise(...)](#stabilise-method) method. Method declaration:
 
 ```cpp
-virtual bool initVStabiliser(const VStabiliserParams& params) = 0;
+[[nodiscard]] virtual bool initVStabiliser(
+        const VStabiliserParams& params) = 0;
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| params    | Parameters class (see  [VStabiliserParams](#vstabiliserparams-class-description) class description). |
+| params    | Parameters of the video stabiliser ([VStabiliserParams](#vstabiliserparams-class-description) class). The video stabiliser checks their values. |
 
-**Returns:** TRUE if params was accepted or FALSE if not.
+**Returns:** TRUE if the video stabiliser is initialized or FALSE if not.
 
 
 
 ## setParam method
 
-The **setParam(...)** method changes video stabilizer parameter. The particular implementation of the video stabilizer must provide thread-safe **setParam(...)** method call. This means that the **setParam(...)** method can be safely called from any thread. Method declaration:
+The **setParam(...)** method sets the value of a parameter. A video stabiliser defines the method in such a way that it can be called from any thread. Method declaration:
 
 ```cpp
-virtual bool setParam(rapidpixel::VStabiliserParam id, float value) = 0;
+[[nodiscard]] virtual bool setParam(VStabiliserParam id, float value) = 0;
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| id        | Parameter ID according to [VStabiliserParam](#vstabiliserparam-enum) enum. |
-| value     | Parameter value. Depends on parameter ID. The interface does not check the value: the implementation must validate it. |
+| id        | ID of the parameter according to [VStabiliserParam](#vstabiliserparam-enum) enum. |
+| value     | Value of the parameter. The valid values depend on the parameter (see [VStabiliserParam](#vstabiliserparam-enum) enum) and on the video stabiliser. The video stabiliser checks the value before use: it can be NaN, infinity or outside the range of the parameter. |
 
-**Returns:** TRUE if param was accepted or FALSE if not.
+**Returns:** TRUE if the parameter is set or FALSE if not (the value is not valid or the video stabiliser does not support the parameter).
 
 
 
 ## getParam method
 
-The **getParam(...)** method intended to get video stabilizer parameter value. The particular implementation of the video stabilizer must provide thread-safe **getParam(...)** method call. This means that the **getParam(...)** method can be safely called from any thread. Method declaration:
+The **getParam(...)** method returns the value of a parameter. A video stabiliser defines the method in such a way that it can be called from any thread. Method declaration:
 
 ```cpp
-virtual float getParam(rapidpixel::VStabiliserParam id) = 0;
+[[nodiscard]] virtual float getParam(VStabiliserParam id) = 0;
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| id        | Parameter ID according to [VStabiliserParam](#vstabiliserparam-enum) enum. |
+| id        | ID of the parameter according to [VStabiliserParam](#vstabiliserparam-enum) enum. |
 
-**Returns:** Parameter value or **-1** if this param not supported by implementation.
+**Returns:** value of the parameter or **-1** if the video stabiliser does not support the parameter. An offset can have the value **-1** too: the [getParams(...)](#getparams-method) method returns the offsets without this ambiguity.
 
 
 
 ## getParams method
 
-The **getParams(...)** method returns all video stabilizer parameters. The particular implementation of the video stabilizer must provide thread-safe **getParams(...)** method call. This means that the **getParams(...)** method can be safely called from any thread. Method declaration:
+The **getParams(...)** method returns the values of all parameters. A video stabiliser defines the method in such a way that it can be called from any thread. Method declaration:
 
 ```cpp
 virtual void getParams(VStabiliserParams& params) = 0;
@@ -269,47 +283,48 @@ virtual void getParams(VStabiliserParams& params) = 0;
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| params    | [VStabiliserParams](#vstabiliserparams-class-description) class object. |
+| params    | Output object of the [VStabiliserParams](#vstabiliserparams-class-description) class. Its fields have the values which the [getParam(...)](#getparam-method) method returns. |
 
 
 
 ## executeCommand method
 
-The **executeCommand(...)** method intended to execute video stabilizer action command. The particular implementation of the video stabiliser must provide thread-safe **executeCommand(...)** method call. This means that the **executeCommand(...)** method can be safely called from any thread. Method declaration:
+The **executeCommand(...)** method executes a command. A video stabiliser defines the method in such a way that it can be called from any thread. Method declaration:
 
 ```cpp
-virtual bool executeCommand(VStabiliserCommand id, float value = 0.0f) = 0;
+[[nodiscard]] virtual bool executeCommand(
+        VStabiliserCommand id, float value = 0.0f) = 0;
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| id        | Command ID according to [VStabiliserCommand](#vstabilisercommand-enum) enum. |
-| value     | Command argument. Depends on command ID. The interface does not check the value: the implementation must validate it. |
+| id        | ID of the command according to [VStabiliserCommand](#vstabilisercommand-enum) enum. |
+| value     | Argument of the command. The argument of every command is described in [VStabiliserCommand](#vstabilisercommand-enum) enum. The video stabiliser checks the argument before use: it can be NaN, infinity or outside the range of the argument. |
 
-**Returns:** TRUE if the command executed or FALSE if not.
+**Returns:** TRUE if the command is executed or FALSE if not.
 
 
 
 ## stabilise method
 
-The **stabilise(...)** method performs video stabilization. Method declaration:
+The **stabilise(...)** method stabilises a video frame. A program calls the method for every video frame of the video, one after the other. The video stabiliser defines if the method can be called from several threads. Method declaration:
 
 ```cpp
-virtual bool stabilise(rapidpixel::Frame& src, rapidpixel::Frame& dst) = 0;
+[[nodiscard]] virtual bool stabilise(Frame& src, Frame& dst) = 0;
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| src       | Source frame. The methods accepts only RAW frame data (not compressed pixel formats, see description of [Frame](https://rapidpixel.constantrobotics.com/docs/Service/Frame.html) class). Particular implementation can support all, only one or few pixel formats listed in [Frame](https://rapidpixel.constantrobotics.com/docs/Service/Frame.html) class description. |
-| dst       | Result frame. The pixel format of the result frame must be the same as source frame. If stabilization disabled (param **MODE** set to 0) the library must copy data from source frame to result frame. |
+| src       | Source video frame ([Frame](https://rapidpixel.constantrobotics.com/docs/Service/Frame.html) class). A video stabiliser processes only raw video frames (not compressed pixel formats). It can support all raw pixel formats of the [Frame](https://rapidpixel.constantrobotics.com/docs/Service/Frame.html) class or a part of them. |
+| dst       | Output video frame. It has the pixel format of the source video frame. If the stabilisation is disabled (the parameter **MODE** is 0) the video stabiliser copies the source video frame to it. |
 
-**Returns:** TRUE if video frame processed or FALSE in case any errors.
+**Returns:** TRUE if the video frame is processed or FALSE if not.
 
 
 
-## getOffsets methods
+## getOffsets method
 
-The **getOffsets(...)** method returns horizontal offset (pixels), vertical offset (pixels) and rotation angle (radians) implemented to last processed video frame (**stabilise** method). The particular implementation of the video stabiliser must provide thread-safe **getOffsets(...)** method call. This means that the **getOffsets(...)** method can be safely called from any thread. Method declaration:
+The **getOffsets(...)** method returns the offsets which the video stabiliser applied to the last video frame processed by the [stabilise(...)](#stabilise-method) method. A video stabiliser defines the method in such a way that it can be called from any thread. Method declaration:
 
 ```cpp
 virtual void getOffsets(float& dX, float& dY, float& dA) = 0;
@@ -317,125 +332,196 @@ virtual void getOffsets(float& dX, float& dY, float& dA) = 0;
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| dX        | Reference to output value of horizontal offset (pixels) implemented to last processed video frame. |
-| dY        | Reference to output value of vertical offset (pixels) implemented to last processed video frame. |
-| dA        | Reference to output value of rotational angle (radians) implemented to last processed video frame. |
+| dX        | Output value: horizontal offset of the image, pixels.        |
+| dY        | Output value: vertical offset of the image, pixels.          |
+| dA        | Output value: rotation angle of the image, radians.          |
 
 
 
 ## encodeSetParamCommand method
 
-The **encodeSetParamCommand(...)** static method encodes command to change any parameters of remote video stabiliser. To control a stabiliser remotely, the developer has to develop his own protocol and according to it encode the command and deliver it over the communication channel. To simplify this, the **VStabiliser** class contains static methods for encoding the control commands. The **VStabiliser** class provides two types of commands: a parameter change command (SET_PARAM) and an action command (COMMAND). **encodeSetParamCommand(...)** designed to encode SET_PARAM command. Method declaration:
+The **encodeSetParamCommand(...)** method encodes a command which sets a parameter. A program which controls a video stabiliser on another computer sends the encoded data over its communication channel, and the program with the video stabiliser executes it with the [decodeAndExecuteCommand(...)](#decodeandexecutecommand-method) method. The ID and the value are not checked. The method is static: it is called without an object of the class, from any thread. Method declaration:
 
 ```cpp
-static void encodeSetParamCommand(uint8_t* data, int& size, VStabiliserParam id, float value);
+static void encodeSetParamCommand(
+        uint8_t* data, int32_t& size, VStabiliserParam id, float value);
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| data      | Pointer to data buffer for encoded command. Must not be nullptr. Must have size >= 11. |
-| size      | Size of encoded data. Will be 11 bytes. If data is nullptr the size is set to 0 and nothing is written. |
-| id        | Parameter ID according to [VStabiliserParam](#vstabiliserparam-enum) enum. |
-| value     | Parameter value.                                             |
+| data      | Pointer to the buffer for the encoded command. The buffer must have at least 11 bytes: the method cannot check its size. If nullptr nothing is encoded. The pointer is used only during the call. |
+| size      | Output value: size of the encoded command. It is 11 bytes, or 0 if **data** is nullptr. |
+| id        | ID of the parameter according to [VStabiliserParam](#vstabiliserparam-enum) enum. |
+| value     | Value of the parameter.                                      |
 
-**encodeSetParamCommand(...)** is static and used without **VStabiliser** class instance. This method used on client side (control system). Example:
+**Table 2** - Data of an encoded command. The numbers of 4 bytes are stored with the least significant byte first. The argument and the value are IEEE 754 single precision values.
+
+| Position | Size, bytes | Value                                                        |
+| -------- | ----------- | ------------------------------------------------------------ |
+| 0        | 1           | Type of the command: **0x00** - a command ([encodeCommand(...)](#encodecommand-method) method), **0x01** - a command which sets a parameter. |
+| 1        | 1           | Major version of the library.                                |
+| 2        | 1           | Minor version of the library.                                |
+| 3        | 4           | ID: the value of [VStabiliserCommand](#vstabilisercommand-enum) enum or of [VStabiliserParam](#vstabiliserparam-enum) enum. |
+| 7        | 4           | Argument of the command or value of the parameter.           |
+
+Example:
 
 ```cpp
-// Buffer for encoded data.
-uint8_t data[11];
-// Size of encoded data.
-int size = 0;
-// Encode command.
+constexpr size_t COMMAND_SIZE{11U};
+constexpr float OFFSET_LIMIT{100.0f};
+std::array<uint8_t, COMMAND_SIZE> data{};
+int32_t size{0};
 rapidpixel::VStabiliser::encodeSetParamCommand(
-        data, size, rapidpixel::VStabiliserParam::SCALE_FACTOR, 2.0f);
+        data.data(), size, rapidpixel::VStabiliserParam::X_OFFSET_LIMIT,
+        OFFSET_LIMIT);
+std::cout << "Size of the command: " << size << " bytes" << std::endl;
+```
+
+Console output:
+
+```bash
+Size of the command: 11 bytes
 ```
 
 
 
 ## encodeCommand method
 
-The **encodeCommand(...)** static method encodes video stabiliser action command. To control a stabiliser remotely, the developer has to develop his own protocol and according to it encode the command and deliver it over the communication channel. To simplify this, the **VStabiliser** class contains static methods for encoding the control commands. The **VStabiliser** class provides two types of commands: a parameter change command (SET_PARAM) and an action command (COMMAND). **encodeCommand(...)** designed to encode COMMAND command (action command). Method declaration:
+The **encodeCommand(...)** method encodes a command. The data has the format of **Table 2**. A program which controls a video stabiliser on another computer sends the encoded data over its communication channel, and the program with the video stabiliser executes it with the [decodeAndExecuteCommand(...)](#decodeandexecutecommand-method) method. The ID and the argument are not checked. The method is static: it is called without an object of the class, from any thread. Method declaration:
 
 ```cpp
-static void encodeCommand(uint8_t* data, int& size, VStabiliserCommand id, float value = 0.0f);
+static void encodeCommand(
+        uint8_t* data, int32_t& size, VStabiliserCommand id,
+        float value = 0.0f);
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| data      | Pointer to data buffer for encoded command. Must not be nullptr. Must have size >= 11. |
-| size      | Size of encoded data. Will be 11 bytes. If data is nullptr the size is set to 0 and nothing is written. |
-| id        | Command ID according to [VStabiliserCommand](#vstabilisercommand-enum) enum. |
-| value     | Command argument. Depends on command ID.                     |
+| data      | Pointer to the buffer for the encoded command. The buffer must have at least 11 bytes: the method cannot check its size. If nullptr nothing is encoded. The pointer is used only during the call. |
+| size      | Output value: size of the encoded command. It is 11 bytes, or 0 if **data** is nullptr. |
+| id        | ID of the command according to [VStabiliserCommand](#vstabilisercommand-enum) enum. |
+| value     | Argument of the command. The argument of every command is described in [VStabiliserCommand](#vstabilisercommand-enum) enum. The data of a command without an argument has the default value. |
 
-**encodeCommand(...)** is static and used without **VStabiliser** class instance. This method used on client side (control system). Encoding example:
+Example:
 
 ```cpp
-// Buffer for encoded data.
-uint8_t data[11];
-// Size of encoded data.
-int size = 0;
-// Encode command.
+constexpr size_t COMMAND_SIZE{11U};
+constexpr float HOLD_TIME{1200.0f};
+std::array<uint8_t, COMMAND_SIZE> data{};
+int32_t size{0};
 rapidpixel::VStabiliser::encodeCommand(
-        data, size, rapidpixel::VStabiliserCommand::HOLD_MSEC, 1200.0f);
+        data.data(), size, rapidpixel::VStabiliserCommand::HOLD_MSEC,
+        HOLD_TIME);
+std::cout << "Size of the command: " << size << " bytes" << std::endl;
+```
+
+Console output:
+
+```bash
+Size of the command: 11 bytes
 ```
 
 
 
 ## decodeCommand method
 
-The **decodeCommand(...)** static method designed to decode command on video stabiliser side. To control a stabiliser remotely, the developer has to develop his own protocol and according to it encode the command and deliver it over the communication channel. To simplify this, the **VStabiliser** interface class contains static method to decode input command (commands should be encoded by methods **encodeSetParamCommand(...)** or **encodeCommand(...)**). The **VStabiliser** class provides two types of commands: a parameter change command (SET_PARAM) and an action command (COMMAND). Method declaration:
+The **decodeCommand(...)** method decodes a command which the [encodeCommand(...)](#encodecommand-method) or [encodeSetParamCommand(...)](#encodesetparamcommand-method) method encoded. The data is not trusted: the method checks the size, the type, the version and the ID before it sets the output values. It accepts only data whose version bytes are the major and the minor version of the library which decodes it. The value is not checked: the video stabiliser checks it before use. The method is static: it is called without an object of the class, from any thread. Method declaration:
 
 ```cpp
-static int decodeCommand(uint8_t* data, int size, VStabiliserParam& paramId, VStabiliserCommand& commandId, float& value);
+[[nodiscard]] static int32_t decodeCommand(
+        uint8_t* data, int32_t size, VStabiliserParam& paramId,
+        VStabiliserCommand& commandId, float& value);
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| data      | Pointer to input command. Must not be nullptr.               |
-| size      | Size of command. Must be 11 bytes for both types of commands (SET_PARAM and COMMAND). |
-| paramId   | Video stabiliser parameter ID according to [VStabiliserParam](#vstabiliserparam-enum) enum. After decoding SET_PARAM command the method will return parameter ID. |
-| commandId | Video stabiliser command ID according to [VStabiliserCommand](#vstabilisercommand-enum) enum. After decoding COMMAND the method will return command ID. |
-| value     | Video stabiliser parameter value after decoding SET_PARAM command or command argument after decoding COMMAND. The value is not checked by the method. |
+| data      | Pointer to the encoded command. Must not be nullptr. The method does not change the data. The pointer is used only during the call. |
+| size      | Size of the encoded command, bytes. Must be 11.              |
+| paramId   | Output value: ID of the parameter according to [VStabiliserParam](#vstabiliserparam-enum) enum. It is set only if the method returns **1**. |
+| commandId | Output value: ID of the command according to [VStabiliserCommand](#vstabilisercommand-enum) enum. It is set only if the method returns **0**. |
+| value     | Output value: argument of the command or value of the parameter. It is not changed if the method returns **-1**. |
 
-**Returns:** **0** - in case decoding COMMAND, **1** - in case decoding SET_PARAM command or **-1** in case errors: data is nullptr, size is not 11 bytes, wrong data type, version of the library which encoded the command differs in major or minor number, or the ID is outside of the range of [VStabiliserCommand](#vstabilisercommand-enum) or [VStabiliserParam](#vstabiliserparam-enum) enum. The output arguments are changed only if the command is decoded.
+**Returns:** **0** if a command is decoded, **1** if a command which sets a parameter is decoded or **-1** if the data is not valid (the pointer is nullptr, the size is not 11 bytes, the type or the version is not the one of **Table 2**, or the ID is not an ID of [VStabiliserCommand](#vstabilisercommand-enum) or [VStabiliserParam](#vstabiliserparam-enum) enum).
 
-**decodeCommand(...)** is static and used without **VStabiliser** class instance. Command decoding example:
+Example:
 
 ```cpp
-// Buffer for encoded data.
-uint8_t data[11];
-int size = 0;
+// Encode a command.
+constexpr size_t COMMAND_SIZE{11U};
+constexpr float HOLD_TIME{1200.0f};
+std::array<uint8_t, COMMAND_SIZE> data{};
+int32_t size{0};
 rapidpixel::VStabiliser::encodeCommand(
-        data, size, rapidpixel::VStabiliserCommand::ON);
+        data.data(), size, rapidpixel::VStabiliserCommand::HOLD_MSEC,
+        HOLD_TIME);
 
-// Decode command.
-rapidpixel::VStabiliserCommand commandId = rapidpixel::VStabiliserCommand::RESET;
-rapidpixel::VStabiliserParam paramId = rapidpixel::VStabiliserParam::SCALE_FACTOR;
-float value = 0.0f;
-if (rapidpixel::VStabiliser::decodeCommand(
-        data, size, paramId, commandId, value) != 0)
+// Decode the command.
+rapidpixel::VStabiliserParam paramId{rapidpixel::VStabiliserParam::TYPE};
+rapidpixel::VStabiliserCommand commandId{
+    rapidpixel::VStabiliserCommand::RESET};
+float value{0.0f};
+const int32_t result{rapidpixel::VStabiliser::decodeCommand(
+        data.data(), size, paramId, commandId, value)};
+if ((result == 0) && (commandId == rapidpixel::VStabiliserCommand::HOLD_MSEC))
 {
-    std::cout << "Command not decoded" << std::endl;
-    return false;
+    std::cout << "Hold time: " << value << " ms" << std::endl;
 }
+```
+
+Console output:
+
+```bash
+Hold time: 1200 ms
 ```
 
 
 
 ## decodeAndExecuteCommand method
 
-The **decodeAndExecuteCommand(...)** method decodes and executes command on video stabiliser side. The particular implementation of the video stabiliser must provide thread-safe **decodeAndExecuteCommand(...)** method call. This means that the **decodeAndExecuteCommand(...)** method can be safely called from any thread. Method declaration:
+The **decodeAndExecuteCommand(...)** method decodes a command which the [encodeCommand(...)](#encodecommand-method) or [encodeSetParamCommand(...)](#encodesetparamcommand-method) method encoded and executes it: a command is executed as the [executeCommand(...)](#executecommand-method) method does, and a parameter is set as the [setParam(...)](#setparam-method) method does. A video stabiliser defines the method in such a way that it can be called from any thread. Method declaration:
 
 ```cpp
-virtual bool decodeAndExecuteCommand(uint8_t* data, int size) = 0;
+[[nodiscard]] virtual bool decodeAndExecuteCommand(
+        uint8_t* data, int32_t size) = 0;
 ```
 
 | Parameter | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| data      | Pointer to input command.                                    |
-| size      | Size of command. Must be 11 bytes for both types of commands (SET_PARAM and COMMAND). |
+| data      | Pointer to the encoded command. The pointer is used only during the call. |
+| size      | Size of the encoded command, bytes.                          |
 
-**Returns:** TRUE if command decoded (SET_PARAM or COMMAND) and executed (action command or set param command).
+**Returns:** TRUE if the command is decoded and executed or FALSE if not (the data is not a valid command, see the [decodeCommand(...)](#decodecommand-method) method, or the video stabiliser does not accept the command).
+
+The method of the video stabiliser in the folder **example**:
+
+```cpp
+bool rapidpixel::CustomVStabiliser::decodeAndExecuteCommand(
+        uint8_t* data, int32_t size)
+{
+    // The decoder checks the pointer, the size, the version and the ID.
+    VStabiliserCommand commandId{VStabiliserCommand::RESET};
+    VStabiliserParam paramId{VStabiliserParam::LOG_MODE};
+    float value{0.0f};
+    const int32_t dataType{
+        VStabiliser::decodeCommand(data, size, paramId, commandId, value)};
+
+    bool result{false};
+    if (dataType == 0)
+    {
+        result = executeCommand(commandId, value);
+    }
+    else if (dataType == 1)
+    {
+        result = setParam(paramId, value);
+    }
+    else
+    {
+        // The data is not a command: nothing is executed.
+    }
+
+    return result;
+}
+```
 
 
 
@@ -443,508 +529,504 @@ virtual bool decodeAndExecuteCommand(uint8_t* data, int size) = 0;
 
 
 
-## VStabiliserParam enum
-
-**VStabiliserParam** enum lists video stabiliser parameters to set or to obtain. Enum declaration.
-
-```cpp
-namespace rapidpixel
-{
-enum class VStabiliserParam
-{
-    /// Scale factor. Value depends on implementation. Default:
-    /// If 1 the library will process original frame size, if 2
-    /// the library will scale original frame size by 2, if 3 - by 3.
-    SCALE_FACTOR = 1,
-    /// Maximum horizontal image shift in pixels per video frame. If image shift
-    /// bigger than this limit the library should compensate only X_OFFSET_LIMIT
-    /// shift.
-    X_OFFSET_LIMIT,
-    /// Maximum vertical image shift in pixels per video frame. If image shift
-    /// bigger than this limit the library should compensate only Y_OFFSET_LIMIT
-    /// shift.
-    Y_OFFSET_LIMIT,
-    /// Maximum rotational image angle in radians per video frame. If image
-    /// absolute rotational angle bigger than this limit the library should
-    /// compensate only A_OFFSET_LIMIT angle.
-    A_OFFSET_LIMIT,
-    /// Horizontal smoothing coefficient of constant camera movement. The range
-    /// of values depends on the specific implementation of the stabilisation
-    /// algorithm. Default values [0-1]: 0 - the library will not compensate for
-    /// constant camera motion, video will not be stabilized, 1 - no smoothing
-    /// of constant camera motion (the library will compensate for the current
-    /// picture drift completely without considering constant motion).
-    X_FILTER_COEFF,
-    /// Vertical smoothing coefficient of constant camera movement. The range
-    /// of values depends on the specific implementation of the stabilisation
-    /// algorithm. Default values [0-1]: 0 - the library will not compensate for
-    /// constant camera motion, video will not be stabilized, 1 - no smoothing
-    /// of constant camera motion (the library will compensate for the current
-    /// picture drift completely without considering constant motion).
-    Y_FILTER_COEFF,
-    /// Rotational smoothing coefficient of constant camera movement. The range
-    /// of values depends on the specific implementation of the stabilisation
-    /// algorithm. Default values [0-1]: 0 - the library will not compensate for
-    /// constant camera motion, video will not be stabilized, 1 - no smoothing
-    /// of constant camera motion (the library will compensate for the current
-    /// picture drift completely without considering constant motion).
-    A_FILTER_COEFF,
-    /// Stabilisation mode:
-    /// 0 - Stabilisation off. The library should just copy input image.
-    /// 1 - Stabilisation on.
-    MODE,
-    /// Transparent border mode:
-    /// 0 - Not transparent borders (black borders).
-    /// 1 - Transparent borders (parts of previous images).
-    /// Particular implementation can have additional modes.
-    TRANSPARENT_BORDER,
-    /// Constant horizontal image offset in pixels. The library should add this
-    /// offset to each processed video frame.
-    CONST_X_OFFSET,
-    /// Constant vertical image offset in pixels. The library should add this
-    /// offset to each processed video frame.
-    CONST_Y_OFFSET,
-    /// Constant rotational angle in radians. The library should add this
-    /// offset to each processed video frame.
-    CONST_A_OFFSET,
-    /// Instant (for one frame) horizontal image offset in pixels. The library
-    /// should add this offset to next processed video frame.
-    INSTANT_X_OFFSET,
-    /// Instant (for one frame) vertical image offset in pixels. The library
-    /// should add this offset to next processed video frame.
-    INSTANT_Y_OFFSET,
-    /// Instant (for one frame) rotational angle in radians. The library
-    /// should add this offset to next processed video frame.
-    INSTANT_A_OFFSET,
-    /// Algorithm type. Default values:
-    /// 0 - 2D type 1. Stabilisation only on horizontal and vertical.
-    /// 1 - 2D type 2. Stabilisation only on horizontal and vertical.
-    /// 2 - 3D. Stabilisation on horizontal and vertical + rotation.
-    /// Particular implementation can have unique values.
-    TYPE,
-    /// Cut frequency, Hz. Stabiliser will block vibrations with frequency
-    /// > CUT_FREQUENCY_HZ.
-    CUT_FREQUENCY_HZ,
-    /// Frames per second of input video.
-    FPS,
-    /// Processing time, mks. Processing time for last video frame.
-    PROCESSING_TIME_MKS,
-    /// Logging mode. Values: 0 - Disable, 1 - Only file, 2 - Only terminal,
-    /// 3 - File and terminal.
-    LOG_MODE,
-    /// Backend. Value depends on implementation.
-    BACKEND,
-    /// Custom param 1. Value depends on implementation.
-    CUSTOM_1,
-    /// Custom param 2. Value depends on implementation.
-    CUSTOM_2,
-    /// Custom param 3. Value depends on implementation. The last value of the
-    /// enum.
-    CUSTOM_3
-};
-}
-```
-
-**Table 2** - Video stabiliser parameters description.
-
-| Parameter           | Description                                                  |
-| ------------------- | ------------------------------------------------------------ |
-| SCALE_FACTOR        | Scale factor. Value depends on implementation. Default: If 1 the library will process original frame size, if 2 the library will scale original frame size by 2, if 3 - by 3. |
-| X_OFFSET_LIMIT      | Maximum horizontal image shift in pixels per video frame. If image shift bigger than this limit the library should compensate only X_OFFSET_LIMIT shift. |
-| Y_OFFSET_LIMIT      | Maximum vertical image shift in pixels per video frame. If image shift bigger than this limit the library should compensate only Y_OFFSET_LIMIT shift. |
-| A_OFFSET_LIMIT      | Maximum rotational image angle in radians per video frame. If image absolute rotational angle bigger than this limit the library should compensate only A_OFFSET_LIMIT angle. |
-| X_FILTER_COEFF      | Horizontal smoothing coefficient of constant camera movement. The range of values depends on the specific implementation of the stabilization algorithm. Default values [0-1]: 0 - the library will not compensate for constant camera motion, video will not be stabilized, 1 - no smoothing of constant camera motion (the library will compensate for the current picture drift completely without considering constant motion). |
-| Y_FILTER_COEFF      | Vertical smoothing coefficient of constant camera movement. The range of values depends on the specific implementation of the stabilization algorithm. Default values [0-1]: 0 - the library will not compensate for constant camera motion, video will not be stabilized, 1 - no smoothing of constant camera motion (the library will compensate for the current picture drift completely without considering constant motion). |
-| A_FILTER_COEFF      | Rotational smoothing coefficient of constant camera movement. The range of values depends on the specific implementation of the stabilization algorithm. Default values [0-1]: 0 - the library will not compensate for constant camera motion, video will not be stabilized, 1 - no smoothing of constant camera motion (the library will compensate for the current picture drift completely without considering constant motion). |
-| MODE                | Stabilization mode: 0 - Stabilization off. The library should just copy input image. 1 - Stabilization on. |
-| TRANSPARENT_BORDER  | Transparent border mode:<br/>0 - Not transparent borders (black borders).<br/>1 - Transparent borders (parts of previous images). Particular implementation can have additional modes. |
-| CONST_X_OFFSET      | Constant horizontal image offset in pixels. The library should add this offset to each processed video frame. |
-| CONST_Y_OFFSET      | Constant vertical image offset in pixels. The library should add this offset to each processed video frame. |
-| CONST_A_OFFSET      | Constant rotational angle in radians. The library should add this offset to each processed video frame. |
-| INSTANT_X_OFFSET    | Instant (for one frame) horizontal image offset in pixels. The library should add this offset to next processed video frame. |
-| INSTANT_Y_OFFSET    | Instant (for one frame) vertical image offset in pixels. The library should add this offset to next processed video frame. |
-| INSTANT_A_OFFSET    | Instant (for one frame) rotational angle in radians. The library should add this offset to next processed video frame. |
-| TYPE                | Algorithm type. Particular implementation can have unique values. Default values:<br/>0 - 2D type 1. Stabilization only on horizontal and vertical directions.<br/>1 - 2D type 2. Stabilization only on horizontal and vertical directions.<br/>2 - 3D. Stabilization on horizontal and vertical directions + rotation. |
-| CUT_FREQUENCY_HZ    | Cut frequency, Hz. Stabiliser will block vibrations with frequency > CUT_FREQUENCY_HZ. |
-| FPS                 | Frames per second of input video.                            |
-| PROCESSING_TIME_MKS | Read only. Processing time, mks. Processing time for last video frame.  |
-| LOG_MODE            | Logging mode. Values: 0 - Disable, 1 - Only file, 2 - Only terminal, 3 - File and terminal. |
-| BACKEND             | Computational backend. Value depends on implementation.     |
-| CUSTOM_1            | Custom param 1. Value depends on implementation.             |
-| CUSTOM_2            | Custom param 2. Value depends on implementation.             |
-| CUSTOM_3            | Custom param 3. Value depends on implementation.             |
-
-
-
 ## VStabiliserCommand enum
 
-**VStabiliserCommand** enum lists video stabiliser commands. Enum declaration.
+The enum lists the commands of a video stabiliser. It is declared in the **VStabiliser.h** file. A video stabiliser can support a part of the commands: the [executeCommand(...)](#executecommand-method) method returns FALSE for the others. Enum declaration:
 
 ```cpp
-namespace rapidpixel
+enum class VStabiliserCommand : int32_t
 {
-enum class VStabiliserCommand
-{
-    /// Reset stabilisation algorithm. No params.
+    /// Reset the stabilisation algorithm.
     RESET = 1,
-    /// Enable stabilisation. After execution parameter MODE must be set to 1.
-    /// No params.
+    /// Enable the stabilisation.
     ON,
-    /// Disable stabilisation. After execution parameter MODE must be set to 0.
-    /// No params.
+    /// Disable the stabilisation.
     OFF,
-    /// Hold processing for some time. Parameter - time in milliseconds. The
-    /// last value of the enum.
+    /// Hold the stabilisation for some time, for example while a pan-tilt
+    /// moves.
     HOLD_MSEC
 };
-}
 ```
 
-**Table 3** - Video stabiliser commands description.
+**Table 3** - Commands of a video stabiliser.
 
-| Parameter | Description                                                  |
+| Command   | Description                                                  |
 | --------- | ------------------------------------------------------------ |
-| RESET     | Reset stabilisation algorithm. No parameters.                |
-| ON        | Enable stabilisation. After execution parameter **MODE** must be set to 1. No parameters. |
-| OFF       | Disable stabilisation. After execution parameter **MODE** must be set to 0. No parameters. |
-| HOLD_MSEC | Hold processing for some time. Parameter - time in milliseconds. During timeout the algorithm should not do stabilization. This command is used to stop stabilization when pan-tilt moving. |
+| RESET     | Reset the stabilisation algorithm. No argument.              |
+| ON        | Enable the stabilisation. The param MODE is 1 after the command. No argument. |
+| OFF       | Disable the stabilisation. The param MODE is 0 after the command. No argument. |
+| HOLD_MSEC | Hold the stabilisation for some time. The video stabiliser does not stabilise the video frames during this time, for example while a pan-tilt moves the camera. Argument: time, milliseconds. |
+
+
+
+## VStabiliserParam enum
+
+The enum lists the parameters of a video stabiliser. It is declared in the **VStabiliser.h** file. A video stabiliser can support a part of the parameters. The methods [setParam(...)](#setparam-method) and [getParam(...)](#getparam-method) set and return one parameter, and the fields of the [VStabiliserParams](#vstabiliserparams-class-description) class hold the values of all parameters. Enum declaration:
+
+```cpp
+enum class VStabiliserParam : int32_t
+{
+    /// Scale factor of the video frame for processing.
+    SCALE_FACTOR = 1,
+    /// Maximum horizontal shift of the image per video frame, pixels.
+    X_OFFSET_LIMIT,
+    /// Maximum vertical shift of the image per video frame, pixels.
+    Y_OFFSET_LIMIT,
+    /// Maximum rotation angle of the image per video frame, radians.
+    A_OFFSET_LIMIT,
+    /// Horizontal smoothing coefficient of constant camera motion.
+    X_FILTER_COEFF,
+    /// Vertical smoothing coefficient of constant camera motion.
+    Y_FILTER_COEFF,
+    /// Rotational smoothing coefficient of constant camera motion.
+    A_FILTER_COEFF,
+    /// Stabilisation mode:
+    MODE,
+    /// Mode of the borders of the image.
+    TRANSPARENT_BORDER,
+    /// Constant horizontal offset of the image, pixels.
+    CONST_X_OFFSET,
+    /// Constant vertical offset of the image, pixels.
+    CONST_Y_OFFSET,
+    /// Constant rotation angle of the image, radians.
+    CONST_A_OFFSET,
+    /// Instant (for one video frame) horizontal offset of the image, pixels.
+    INSTANT_X_OFFSET,
+    /// Instant (for one video frame) vertical offset of the image, pixels.
+    INSTANT_Y_OFFSET,
+    /// Instant (for one video frame) rotation angle of the image, radians.
+    INSTANT_A_OFFSET,
+    /// Type of the algorithm.
+    TYPE,
+    /// Cut frequency, Hz.
+    CUT_FREQUENCY_HZ,
+    /// Frame rate of the input video, frames per second.
+    FPS,
+    /// Processing time of the last video frame, microseconds.
+    PROCESSING_TIME_MKS,
+    /// Logging mode.
+    LOG_MODE,
+    /// Backend for the computations.
+    BACKEND,
+    /// Custom param.
+    CUSTOM_1,
+    /// Custom param.
+    CUSTOM_2,
+    /// Custom param.
+    CUSTOM_3
+};
+```
+
+**Table 4** - Parameters of a video stabiliser.
+
+| Parameter           | Access       | Description                                                  |
+| ------------------- | ------------ | ------------------------------------------------------------ |
+| SCALE_FACTOR        | read / write | Scale factor of the video frame for processing. Depends on implementation. By default:<br />1 - the original size of the video frame is processed,<br />2 - the width and the height are divided by 2,<br />3 - the width and the height are divided by 3. |
+| X_OFFSET_LIMIT      | read / write | Maximum horizontal shift of the image per video frame, pixels. If the shift is larger the video stabiliser should compensate only X_OFFSET_LIMIT. |
+| Y_OFFSET_LIMIT      | read / write | Maximum vertical shift of the image per video frame, pixels. If the shift is larger the video stabiliser should compensate only Y_OFFSET_LIMIT. |
+| A_OFFSET_LIMIT      | read / write | Maximum rotation angle of the image per video frame, radians. If the absolute angle is larger the video stabiliser should compensate only A_OFFSET_LIMIT. |
+| X_FILTER_COEFF      | read / write | Horizontal smoothing coefficient of constant camera motion. The range depends on implementation. By default it is from 0 to 1:<br />0 - the constant camera motion is not compensated and the video is not stabilised,<br />1 - the constant camera motion is not smoothed: the current shift of the image is compensated completely. |
+| Y_FILTER_COEFF      | read / write | Vertical smoothing coefficient of constant camera motion. The range depends on implementation. By default it is from 0 to 1:<br />0 - the constant camera motion is not compensated and the video is not stabilised,<br />1 - the constant camera motion is not smoothed: the current shift of the image is compensated completely. |
+| A_FILTER_COEFF      | read / write | Rotational smoothing coefficient of constant camera motion. The range depends on implementation. By default it is from 0 to 1:<br />0 - the constant camera motion is not compensated and the video is not stabilised,<br />1 - the constant camera motion is not smoothed: the current shift of the image is compensated completely. |
+| MODE                | read / write | Stabilisation mode:<br />0 - off (the video stabiliser only copies the video frame),<br />1 - on. |
+| TRANSPARENT_BORDER  | read / write | Mode of the borders of the image. An implementation can have other modes. By default:<br />0 - not transparent (black borders),<br />1 - transparent (parts of previous video frames). |
+| CONST_X_OFFSET      | read / write | Constant horizontal offset of the image, pixels. The video stabiliser should add it to every processed video frame. |
+| CONST_Y_OFFSET      | read / write | Constant vertical offset of the image, pixels. The video stabiliser should add it to every processed video frame. |
+| CONST_A_OFFSET      | read / write | Constant rotation angle of the image, radians. The video stabiliser should add it to every processed video frame. |
+| INSTANT_X_OFFSET    | read / write | Instant (for one video frame) horizontal offset of the image, pixels. The video stabiliser should add it to the next processed video frame. |
+| INSTANT_Y_OFFSET    | read / write | Instant (for one video frame) vertical offset of the image, pixels. The video stabiliser should add it to the next processed video frame. |
+| INSTANT_A_OFFSET    | read / write | Instant (for one video frame) rotation angle of the image, radians. The video stabiliser should add it to the next processed video frame. |
+| TYPE                | read / write | Type of the algorithm. An implementation can have other values. By default:<br />0 - 2D type 1: horizontal and vertical stabilisation,<br />1 - 2D type 2: horizontal and vertical stabilisation,<br />2 - 3D: horizontal, vertical and rotational stabilisation. |
+| CUT_FREQUENCY_HZ    | read / write | Cut frequency, Hz. The video stabiliser blocks the vibrations with a frequency > CUT_FREQUENCY_HZ. |
+| FPS                 | read / write | Frame rate of the input video, frames per second.            |
+| PROCESSING_TIME_MKS | read only    | Processing time of the last video frame, microseconds. Read only: set by video stabiliser. |
+| LOG_MODE            | read / write | Logging mode. Values:<br />0 - Disable,<br />1 - Only file,<br />2 - Only terminal (console),<br />3 - File and terminal (console). |
+| BACKEND             | read / write | Backend for the computations. Depends on implementation.     |
+| CUSTOM_1            | read / write | Custom param. Depends on implementation.                     |
+| CUSTOM_2            | read / write | Custom param. Depends on implementation.                     |
+| CUSTOM_3            | read / write | Custom param. Depends on implementation.                     |
+
+
+
+## VStabiliserParamsMask struct
+
+The structure selects the fields of the [VStabiliserParams](#vstabiliserparams-class-description) class which the **encode(...)** method writes: a field is encoded if the flag with its name is true. The flags of the instant offsets are false by default: an instant offset belongs to one video frame. The structure is declared in the **VStabiliser.h** file. Structure declaration:
+
+```cpp
+struct VStabiliserParamsMask
+{
+    /// Serialize scaleFactor field.
+    bool scaleFactor{true};
+    /// Serialize xOffsetLimit field.
+    bool xOffsetLimit{true};
+    /// Serialize yOffsetLimit field.
+    bool yOffsetLimit{true};
+    /// Serialize aOffsetLimit field.
+    bool aOffsetLimit{true};
+    /// Serialize xFilterCoeff field.
+    bool xFilterCoeff{true};
+    /// Serialize yFilterCoeff field.
+    bool yFilterCoeff{true};
+    /// Serialize aFilterCoeff field.
+    bool aFilterCoeff{true};
+    /// Serialize enable field.
+    bool enable{true};
+    /// Serialize transparentBorder field.
+    bool transparentBorder{true};
+    /// Serialize constXOffset field.
+    bool constXOffset{true};
+    /// Serialize constYOffset field.
+    bool constYOffset{true};
+    /// Serialize constAOffset field.
+    bool constAOffset{true};
+    /// Serialize instantXOffset field.
+    bool instantXOffset{false};
+    /// Serialize instantYOffset field.
+    bool instantYOffset{false};
+    /// Serialize instantAOffset field.
+    bool instantAOffset{false};
+    /// Serialize type field.
+    bool type{true};
+    /// Serialize cutFrequencyHz field.
+    bool cutFrequencyHz{true};
+    /// Serialize fps field.
+    bool fps{true};
+    /// Serialize processingTimeMks field.
+    bool processingTimeMks{true};
+    /// Serialize logMod field.
+    bool logMod{true};
+    /// Serialize backend field.
+    bool backend{true};
+    /// Serialize custom1 field.
+    bool custom1{true};
+    /// Serialize custom2 field.
+    bool custom2{true};
+    /// Serialize custom3 field.
+    bool custom3{true};
+};
+```
 
 
 
 # VStabiliserParams class description
 
-**VStabiliserParams** class used for video stabiliser initialization (**initVStabiliser(...)** method) or to get all actual params (**getParams()** method). Also **VStabiliserParams** provide structure to write/read params from JSON files (**JSON_READABLE** macro) and provide methos to encode and decode params.
-
 
 
 ## VStabiliserParams class declaration
 
-**VStabiliser.h** file contains **VStabiliserParams** class declaration. Class declaration:
+The **VStabiliserParams** class holds the values of all parameters of a video stabiliser. A program initializes a video stabiliser with an object of the class (see the [initVStabiliser(...)](#initvstabiliser-method) method) and gets the values of all parameters in it (see the [getParams(...)](#getparams-method) method). The class encodes and decodes the parameters (methods **encode(...)** and **decode(...)**), and the macro **JSON_READABLE** of the **ConfigReader** library makes an object readable from a JSON file and writable to it. The class is declared in the **VStabiliser.h** file. It does not check the values of its fields: the video stabiliser checks them before use. The class is not thread-safe: an object must not be accessed from several threads at the same time without external synchronization. Class declaration:
 
 ```cpp
-namespace rapidpixel
-{
 class VStabiliserParams
 {
 public:
-    /// Scale factor. Value depends on implementation. Default:
-    /// If 1 the library will process original frame size, if 2
-    /// the library will scale original frame size by 2, if 3 - by 3.
-    int scaleFactor{1};
-    /// Maximum horizontal image shift in pixels per video frame. If image shift
-    /// bigger than this limit the library should compensate only xOffsetLimit
-    /// shift.
-    int xOffsetLimit{150};
-    /// Maximum vertical image shift in pixels per video frame. If image shift
-    /// bigger than this limit the library should compensate only yOffsetLimit
-    /// shift.
-    int yOffsetLimit{150};
-    /// Maximum rotational image angle in radians per video frame. If image
-    /// absolute rotational angle bigger than this limit the library should
-    /// compensate only aOffsetLimit angle.
-    float aOffsetLimit{10.0f};
-    /// Horizontal smoothing coefficient of constant camera movement. The range
-    /// of values depends on the specific implementation of the stabilisation
-    /// algorithm. Default values [0-1]: 0 - the library will not compensate for
-    /// constant camera motion, video will not be stabilized, 1 - no smoothing
-    /// of constant camera motion (the library will compensate for the current
-    /// picture drift completely without considering constant motion).
-    float xFilterCoeff{0.9f};
-    /// Vertical smoothing coefficient of constant camera movement. The range
-    /// of values depends on the specific implementation of the stabilisation
-    /// algorithm. Default values [0-1]: 0 - the library will not compensate for
-    /// constant camera motion, video will not be stabilized, 1 - no smoothing
-    /// of constant camera motion (the library will compensate for the current
-    /// picture drift completely without considering constant motion).
-    float yFilterCoeff{0.9f};
-    /// Rotational smoothing coefficient of constant camera movement. The range
-    /// of values depends on the specific implementation of the stabilisation
-    /// algorithm. Default values [0-1]: 0 - the library will not compensate for
-    /// constant camera motion, video will not be stabilized, 1 - no smoothing
-    /// of constant camera motion (the library will compensate for the current
-    /// picture drift completely without considering constant motion).
-    float aFilterCoeff{0.9f};
-    /// Enable/disable stabilisation.
-    bool enable{true};
-    /// Enable/disable transparent borders.
-    bool transparentBorder{true};
-    /// Constant horizontal image offset in pixels. The library should add this
-    /// offset to each processed video frame.
-    int constXOffset{0};
-    /// Constant vertical image offset in pixels. The library should add this
-    /// offset to each processed video frame.
-    int constYOffset{0};
-    /// Constant rotational angle in radians. The library should add this
-    /// offset to each processed video frame.
-    float constAOffset{0.0f};
-    /// Instant (for one frame) horizontal image offset in pixels. The library
-    /// should add this offset to next processed video frame.
-    int instantXOffset{0};
-    /// Instant (for one frame) vertical image offset in pixels. The library
-    /// should add this offset to next processed video frame.
-    int instantYOffset{0};
-    /// Instant (for one frame) rotational angle in radians. The library
-    /// should add this offset to next processed video frame.
-    float instantAOffset{0.0f};
-    /// Algorithm type. Default values:
-    /// 0 - 2D type 1. Stabilisation only on horizontal and vertical.
-    /// 1 - 2D type 2. Stabilisation only on horizontal and vertical.
-    /// 2 - 3D. Stabilisation on horizontal and vertical + rotation.
-    /// Particular implementation can have unique values.
-    int type{2};
-    /// Cut frequency, Hz. Stabiliser will block vibrations with frequency
-    /// > cutFrequencyHz.
-    float cutFrequencyHz{2.0f};
-    /// Frames per second of input video.
-    float fps{30.0f};
-    /// Processing time, mks. Processing time for last video frame.
-    int processingTimeMks{0};
-    /// Logging mode. Values: 0 - Disable, 1 - Only file, 2 - Only terminal,
-    /// 3 - File and terminal.
-    int logMod{0};
-    /// Backend. Value depends on implementation.
-    int backend{0};
-    /// Custom param 1. Value depends on implementation.
-    float custom1{0};
-    /// Custom param 2. Value depends on implementation.
-    float custom2{0};
-    /// Custom param 3. Value depends on implementation.
-    float custom3{0};
 
-    // The fields instantXOffset, instantYOffset, instantAOffset and
-    // processingTimeMks are not written to JSON and not read from JSON.
+    /// Default maximum horizontal and vertical shift of the image, pixels.
+    static constexpr int32_t DEFAULT_OFFSET_LIMIT{150};
+    /// Default maximum rotation angle of the image, radians.
+    static constexpr float DEFAULT_ANGLE_LIMIT{10.0f};
+    /// Default smoothing coefficient of constant camera motion.
+    static constexpr float DEFAULT_FILTER_COEFF{0.9f};
+    /// Default cut frequency, Hz.
+    static constexpr float DEFAULT_CUT_FREQUENCY_HZ{2.0f};
+    /// Default frame rate of the input video, frames per second.
+    static constexpr float DEFAULT_FPS{30.0f};
+
+    /// Scale factor of the video frame for processing.
+    int32_t scaleFactor{1};
+    /// Maximum horizontal shift of the image per video frame, pixels.
+    int32_t xOffsetLimit{DEFAULT_OFFSET_LIMIT};
+    /// Maximum vertical shift of the image per video frame, pixels.
+    int32_t yOffsetLimit{DEFAULT_OFFSET_LIMIT};
+    /// Maximum rotation angle of the image per video frame, radians.
+    float aOffsetLimit{DEFAULT_ANGLE_LIMIT};
+    /// Horizontal smoothing coefficient of constant camera motion.
+    float xFilterCoeff{DEFAULT_FILTER_COEFF};
+    /// Vertical smoothing coefficient of constant camera motion.
+    float yFilterCoeff{DEFAULT_FILTER_COEFF};
+    /// Rotational smoothing coefficient of constant camera motion.
+    float aFilterCoeff{DEFAULT_FILTER_COEFF};
+    /// Stabilisation mode: false - off (the video stabiliser only copies the
+    /// video frame), true - on.
+    bool enable{true};
+    /// Transparent borders of the image: false - not transparent (black
+    /// borders), true - transparent (parts of previous video frames).
+    bool transparentBorder{true};
+    /// Constant horizontal offset of the image, pixels.
+    int32_t constXOffset{0};
+    /// Constant vertical offset of the image, pixels.
+    int32_t constYOffset{0};
+    /// Constant rotation angle of the image, radians.
+    float constAOffset{0.0f};
+    /// Instant (for one video frame) horizontal offset of the image, pixels.
+    int32_t instantXOffset{0};
+    /// Instant (for one video frame) vertical offset of the image, pixels.
+    int32_t instantYOffset{0};
+    /// Instant (for one video frame) rotation angle of the image, radians.
+    float instantAOffset{0.0f};
+    /// Type of the algorithm.
+    int32_t type{2};
+    /// Cut frequency, Hz.
+    float cutFrequencyHz{DEFAULT_CUT_FREQUENCY_HZ};
+    /// Frame rate of the input video, frames per second.
+    float fps{DEFAULT_FPS};
+    /// Processing time of the last video frame, microseconds.
+    int32_t processingTimeMks{0};
+    /// Logging mode.
+    int32_t logMod{0};
+    /// Backend for the computations.
+    int32_t backend{0};
+    /// Custom param.
+    float custom1{0.0f};
+    /// Custom param.
+    float custom2{0.0f};
+    /// Custom param.
+    float custom3{0.0f};
+
+    /// Macro from ConfigReader to make params readable/writable from JSON.
     JSON_READABLE(VStabiliserParams, scaleFactor, xOffsetLimit, yOffsetLimit,
                   aOffsetLimit, xFilterCoeff, yFilterCoeff, aFilterCoeff,
                   enable, transparentBorder, constXOffset, constYOffset,
                   constAOffset, type, cutFrequencyHz, fps, logMod, backend,
                   custom1, custom2, custom3)
 
-    /// Encode params.
-    bool encode(uint8_t* data, int bufferSize,
-                int& size, VStabiliserParamsMask* mask = nullptr);
+    /// Encode (serialize) params.
+    [[nodiscard]] bool encode(uint8_t* data, int32_t bufferSize, int32_t& size,
+                              VStabiliserParamsMask* mask = nullptr) const;
 
-    /// Decode params.
-    bool decode(uint8_t* data, int dataSize);
+    /// Decode (deserialize) params encoded by encode(...) method.
+    [[nodiscard]] bool decode(uint8_t* data, int32_t dataSize);
 };
-}
 ```
 
-**Table 4** - VStabiliserParams class fields description is equivalent to **VStabiliserParam** enum description.
+**Table 5** - Fields of the **VStabiliserParams** class.
 
-| Field              | type  | Description                                                  |
-| ------------------ | ----- | ------------------------------------------------------------ |
-| scaleFactor        | int   | Scale factor. Value depends on implementation. Default: If 1 the library will process original frame size, if 2 the library will scale original frame size by 2, if 3 - by 3. |
-| xOffsetLimit       | int   | Maximum horizontal image shift in pixels per video frame. If image shift bigger than this limit the library should compensate only xOffsetLimit shift. |
-| yOffsetLimit       | int   | Maximum vertical image shift in pixels per video frame. If image shift bigger than this limit the library should compensate only yOffsetLimit shift. |
-| aOffsetLimit       | float | Maximum rotational image angle in radians per video frame. If image absolute rotational angle bigger than this limit the library should compensate only aOffsetLimit angle. |
-| xFilterCoeff       | float | Horizontal smoothing coefficient of constant camera movement. The range of values depends on the specific implementation of the stabilisation algorithm. Default values [0-1]: 0 - the library will not compensate for constant camera motion, video will not be stabilized, 1 - no smoothing of constant camera motion (the library will compensate for the current picture drift completely without considering constant motion). |
-| yFilterCoeff       | float | Vertical smoothing coefficient of constant camera movement. The range of values depends on the specific implementation of the stabilisation algorithm. Default values [0-1]: 0 - the library will not compensate for constant camera motion, video will not be stabilized, 1 - no smoothing of constant camera motion (the library will compensate for the current picture drift completely without considering constant motion). |
-| aFilterCoeff       | float | Rotational smoothing coefficient of constant camera movement. The range of values depends on the specific implementation of the stabilisation algorithm. Default values [0-1]: 0 - the library will not compensate for constant camera motion, video will not be stabilized, 1 - no smoothing of constant camera motion (the library will compensate for the current picture drift completely without considering constant motion). |
-| enable             | bool  | Enable/disable stabilisation.                                |
-| transparentBorder  | bool  | Enable/disable transparent borders.                          |
-| constXOffset       | int   | Constant horizontal image offset in pixels. The library should add this offset to each processed video frame. |
-| constYOffset       | int   | Constant vertical image offset in pixels. The library should add this offset to each processed video frame. |
-| constAOffset       | float | Constant rotational angle in radians. The library should add this offset to each processed video frame. |
-| instantXOffset     | int   | Instant (for one frame) horizontal image offset in pixels. The library should add this offset to next processed video frame. |
-| instantYOffset     | int   | Instant (for one frame) vertical image offset in pixels. The library should add this offset to next processed video frame. |
-| instantAOffset     | float | Instant (for one frame) rotational angle in radians. The library should add this offset to next processed video frame. |
-| type               | int   | Algorithm type. Default values: 0 - 2D type 1. Stabilization only on horizontal and vertical. 1 - 2D type 2. Stabilization only on horizontal and vertical. 2 - 3D. Stabilization on horizontal and vertical + rotation. Particular implementation can have unique values. |
-| cutFrequencyHz     | float | Cut frequency, Hz. Stabiliser will block vibrations with frequency > cutFrequencyHz. |
-| fps                | float | Frames per second of input video.                            |
-| processingTimeMks  | int   | Read only. Processing time, mks. Processing time for last video frame.  |
-| logMod             | int   | Logging mode. Values: 0 - Disable, 1 - Only file, 2 - Only terminal, 3 - File and terminal. |
-| backend            | int   | Computational backend. Value depends on implementation.     |
-| custom1            | float | Custom param 1. Value depends on implementation.             |
-| custom2            | float | Custom param 2. Value depends on implementation.             |
-| custom3            | float | Custom param 3. Value depends on implementation.             |
-
-**Note:** *VStabiliserParams class fields listed in Table 4 **must** reflect params set/get by methods setParam(...) and getParam(...).*
+| Field             | Type    | Description                                                  |
+| ----------------- | ------- | ------------------------------------------------------------ |
+| scaleFactor       | int32_t | Scale factor of the video frame for processing. Depends on implementation. By default:<br />1 - the original size of the video frame is processed,<br />2 - the width and the height are divided by 2,<br />3 - the width and the height are divided by 3. Default value: 1. |
+| xOffsetLimit      | int32_t | Maximum horizontal shift of the image per video frame, pixels. If the shift is larger the video stabiliser should compensate only xOffsetLimit. Default value: 150. |
+| yOffsetLimit      | int32_t | Maximum vertical shift of the image per video frame, pixels. If the shift is larger the video stabiliser should compensate only yOffsetLimit. Default value: 150. |
+| aOffsetLimit      | float   | Maximum rotation angle of the image per video frame, radians. If the absolute angle is larger the video stabiliser should compensate only aOffsetLimit. Default value: 10.0. |
+| xFilterCoeff      | float   | Horizontal smoothing coefficient of constant camera motion. The range depends on implementation. By default it is from 0 to 1:<br />0 - the constant camera motion is not compensated and the video is not stabilised,<br />1 - the constant camera motion is not smoothed: the current shift of the image is compensated completely. Default value: 0.9. |
+| yFilterCoeff      | float   | Vertical smoothing coefficient of constant camera motion. The range depends on implementation. By default it is from 0 to 1:<br />0 - the constant camera motion is not compensated and the video is not stabilised,<br />1 - the constant camera motion is not smoothed: the current shift of the image is compensated completely. Default value: 0.9. |
+| aFilterCoeff      | float   | Rotational smoothing coefficient of constant camera motion. The range depends on implementation. By default it is from 0 to 1:<br />0 - the constant camera motion is not compensated and the video is not stabilised,<br />1 - the constant camera motion is not smoothed: the current shift of the image is compensated completely. Default value: 0.9. |
+| enable            | bool    | Stabilisation mode: false - off (the video stabiliser only copies the video frame), true - on. Default value: true. |
+| transparentBorder | bool    | Transparent borders of the image: false - not transparent (black borders), true - transparent (parts of previous video frames). Default value: true. |
+| constXOffset      | int32_t | Constant horizontal offset of the image, pixels. The video stabiliser should add it to every processed video frame. Default value: 0. |
+| constYOffset      | int32_t | Constant vertical offset of the image, pixels. The video stabiliser should add it to every processed video frame. Default value: 0. |
+| constAOffset      | float   | Constant rotation angle of the image, radians. The video stabiliser should add it to every processed video frame. Default value: 0.0. |
+| instantXOffset    | int32_t | Instant (for one video frame) horizontal offset of the image, pixels. The video stabiliser should add it to the next processed video frame. Default value: 0. |
+| instantYOffset    | int32_t | Instant (for one video frame) vertical offset of the image, pixels. The video stabiliser should add it to the next processed video frame. Default value: 0. |
+| instantAOffset    | float   | Instant (for one video frame) rotation angle of the image, radians. The video stabiliser should add it to the next processed video frame. Default value: 0.0. |
+| type              | int32_t | Type of the algorithm. An implementation can have other values. By default:<br />0 - 2D type 1: horizontal and vertical stabilisation,<br />1 - 2D type 2: horizontal and vertical stabilisation,<br />2 - 3D: horizontal, vertical and rotational stabilisation. Default value: 2. |
+| cutFrequencyHz    | float   | Cut frequency, Hz. The video stabiliser blocks the vibrations with a frequency > cutFrequencyHz. Default value: 2.0. |
+| fps               | float   | Frame rate of the input video, frames per second. Default value: 30.0. |
+| processingTimeMks | int32_t | Processing time of the last video frame, microseconds. Read only: set by video stabiliser. Default value: 0. |
+| logMod            | int32_t | Logging mode. Values:<br />0 - Disable,<br />1 - Only file,<br />2 - Only terminal (console),<br />3 - File and terminal (console). Default value: 0. |
+| backend           | int32_t | Backend for the computations. Depends on implementation. Default value: 0. |
+| custom1           | float   | Custom param. Depends on implementation. Default value: 0.0. |
+| custom2           | float   | Custom param. Depends on implementation. Default value: 0.0. |
+| custom3           | float   | Custom param. Depends on implementation. Default value: 0.0. |
 
 
 
-## Serialize video stabiliser params
+## Serialize params
 
-**VStabiliserParams** class provides method **encode(...)** to serialize video stabiliser params (fields of VStabiliserParams class, see Table 4). Serialization of params necessary in case when you need to send params via communication channels. Method provide options to exclude particular parameters from serialization. To do this method inserts binary mask (3 bytes) where each bit represents particular parameter and **decode(...)** method recognizes it. The encoded data starts with the data type, the major and the minor version of the library and the mask. Integer and float values are stored as 4 bytes in the byte order of the host (see [Portability](#portability) section). Method declaration:
+The **encode(...)** method serializes the params into a buffer, for example to send them over a communication channel. The mask excludes fields from the data. The method does not change the object. Method declaration:
 
 ```cpp
-bool encode(uint8_t* data, int bufferSize, int& size, VStabiliserParamsMask* mask = nullptr);
+[[nodiscard]] bool encode(uint8_t* data, int32_t bufferSize, int32_t& size,
+                          VStabiliserParamsMask* mask = nullptr) const;
 ```
 
-| Parameter  | Value                                                        |
+| Parameter  | Description                                                  |
 | ---------- | ------------------------------------------------------------ |
-| data       | Pointer to data buffer. Must not be nullptr. The buffer must be valid for **bufferSize** bytes. |
-| bufferSize | Data buffer size. Must have size >= 96 bytes (the size of the data with all fields) for any mask. |
-| size       | Size of encoded data. Set to 0 if params not encoded.        |
-| mask       | Parameters mask - pointer to **VStabiliserParamsMask** structure. **VStabiliserParamsMask** (declared in VStabiliser.h file) determines flags for each field (parameter) declared in **VStabiliserParams** class. If the user wants to exclude any parameters from serialization, he can put a pointer to the mask. If the user wants to exclude a particular parameter from serialization, he should set the corresponding flag to false in the VStabiliserParamsMask structure. If the mask is not set (nullptr) all fields are encoded. |
+| data       | Pointer to the buffer for the encoded data. Must not be nullptr. The buffer belongs to the caller. The pointer is used only during the call. |
+| bufferSize | Size of the buffer, bytes. Must be at least 96 bytes (the size of the data with all fields), also when the mask excludes fields. |
+| size       | Output value: size of the encoded data, bytes. It is 0 if the params are not encoded. |
+| mask       | Pointer to the [VStabiliserParamsMask](#vstabiliserparamsmask-struct) structure. If the pointer is nullptr all fields are encoded, also the instant offsets. The pointer is used only during the call. |
 
-**Returns:** TRUE if params encoded (serialized) or FALSE if not (data is nullptr or bufferSize is less than 96). If FALSE is returned nothing is written to the buffer.
+**Returns:** TRUE if the params are encoded or FALSE if not (the pointer to the buffer is nullptr or the buffer is smaller than 96 bytes). If FALSE is returned the buffer is not changed.
 
-**VStabiliserParamsMask** structure declaration:
+**Table 6** - Format of the encoded data. The size of the data is from 6 bytes (no fields) to 96 bytes (all fields).
 
-```cpp
-namespace rapidpixel
-{
-struct VStabiliserParamsMask
-{
-    bool scaleFactor{true};
-    bool xOffsetLimit{true};
-    bool yOffsetLimit{true};
-    bool aOffsetLimit{true};
-    bool xFilterCoeff{true};
-    bool yFilterCoeff{true};
-    bool aFilterCoeff{true};
-    bool enable{true};
-    bool transparentBorder{true};
-    bool constXOffset{true};
-    bool constYOffset{true};
-    bool constAOffset{true};
-    bool instantXOffset{false};
-    bool instantYOffset{false};
-    bool instantAOffset{false};
-    bool type{true};
-    bool cutFrequencyHz{true};
-    bool fps{true};
-    bool processingTimeMks{true};
-    bool logMod{true};
-    bool backend{true};
-    bool custom1{true};
-    bool custom2{true};
-    bool custom3{true};
-};
-}
-```
+| Bytes  | Content                                                      |
+| ------ | ------------------------------------------------------------ |
+| 1      | Data type: **0x02**.                                         |
+| 1      | Major version of the library.                                |
+| 1      | Minor version of the library.                                |
+| 3      | Mask of the fields in the order of the [VStabiliserParamsMask](#vstabiliserparamsmask-struct) structure: bit **0x80** of the first byte - **scaleFactor**, bit **0x40** of the first byte - **xOffsetLimit** and so on to bit **0x01** of the last byte - **custom3**. |
+| 0 - 90 | Fields whose bit of the mask is 1, in the order of the [VStabiliserParamsMask](#vstabiliserparamsmask-struct) structure, without gaps. An **int32_t** field: 4 bytes, two's complement value, the least significant byte first. A **float** field: 4 bytes, IEEE 754 single precision value, the least significant byte first. A **bool** field: 1 byte, 0 (false) or 1 (true). |
 
-Example without parameters mask:
+All fields are encoded. Example:
 
 ```cpp
-// Encode data.
-rapidpixel::VStabiliserParams in;
-uint8_t data[1024];
-int size = 0;
-if (!in.encode(data, 1024, size))
+// Prepare params.
+constexpr int32_t OFFSET_LIMIT{100};
+rapidpixel::VStabiliserParams params{};
+params.xOffsetLimit = OFFSET_LIMIT;
+
+// Encode (serialize) all params.
+constexpr size_t BUFFER_SIZE{256U};
+std::array<uint8_t, BUFFER_SIZE> buffer{};
+int32_t size{0};
+if (!params.encode(buffer.data(), static_cast<int32_t>(buffer.size()), size))
 {
-    std::cout << "Can't encode data" << std::endl;
+    std::cerr << "Can't encode params" << std::endl;
     return false;
 }
 std::cout << "Encoded data size: " << size << " bytes" << std::endl;
 ```
 
-Example with parameters mask:
+Console output:
+
+```bash
+Encoded data size: 96 bytes
+```
+
+The mask excludes the field **scaleFactor**. The flags of the instant offsets have their default value: these fields are excluded too. Example:
 
 ```cpp
-// Prepare mask. Exclude scaleFactor. Others by default.
-rapidpixel::VStabiliserParamsMask mask;
+// Prepare params.
+constexpr int32_t OFFSET_LIMIT{100};
+rapidpixel::VStabiliserParams params{};
+params.xOffsetLimit = OFFSET_LIMIT;
+
+// Prepare the mask: the scale factor is not encoded.
+rapidpixel::VStabiliserParamsMask mask{};
 mask.scaleFactor = false;
 
-// Encode data.
-rapidpixel::VStabiliserParams in;
-uint8_t data[1024];
-int size = 0;
-if (!in.encode(data, 1024, size, &mask))
+// Encode (serialize) params.
+constexpr size_t BUFFER_SIZE{256U};
+std::array<uint8_t, BUFFER_SIZE> buffer{};
+int32_t size{0};
+if (!params.encode(buffer.data(), static_cast<int32_t>(buffer.size()), size,
+                   &mask))
 {
-    std::cout << "Can't encode data" << std::endl;
+    std::cerr << "Can't encode params" << std::endl;
     return false;
 }
 std::cout << "Encoded data size: " << size << " bytes" << std::endl;
 ```
 
+Console output:
 
-
-## Deserialize video stabiliser params
-
-**VStabiliserParams** class provides method **decode(...)** to deserialize params (fields of VStabiliserParams class, see Table 4). Deserialization of params necessary in case when you need to receive params via communication channels. Method automatically recognizes which parameters were serialized by **encode(...)** method. Fields which are not included in the data are set to zero (false). The method checks the data type, the major and the minor version of the library and the size of the data before reading each field. Values of the fields are not checked against any range: the video stabiliser implementation must validate them. Bytes after the last field are ignored. Method declaration:
-
-```cpp
-bool decode(uint8_t* data, int dataSize);
+```bash
+Encoded data size: 80 bytes
 ```
 
-| Parameter | Value                                                        |
-| --------- | ------------------------------------------------------------ |
-| data      | Pointer to data buffer. Must not be nullptr.                 |
-| dataSize  | Size of data in the buffer, bytes.                           |
 
-**Returns:** TRUE if data decoded (deserialized) or FALSE if not (data is nullptr, wrong data type, wrong version, data is too short). If FALSE is returned the object is not changed.
+
+## Deserialize params
+
+The **decode(...)** method deserializes params which the **encode(...)** method encoded, for example after they are received from a communication channel. The data is not trusted: the method checks the data type, the version and the size of the data before it reads a field, and it never reads outside of the given size. The method accepts only data whose version bytes are the major and the minor version of the library which decodes it. A field which is not in the data is set to 0 (false for a **bool** field). Any byte of a **bool** field which is not 0 is read as true. The bytes after the last field are ignored. The values are not checked against any range: the video stabiliser checks them before use. Method declaration:
+
+```cpp
+[[nodiscard]] bool decode(uint8_t* data, int32_t dataSize);
+```
+
+| Parameter | Description                                                  |
+| --------- | ------------------------------------------------------------ |
+| data      | Pointer to the encoded data. Must not be nullptr. The method does not change the data. The pointer is used only during the call. |
+| dataSize  | Size of the encoded data, bytes: the number of bytes which can be read from the pointer. |
+
+**Returns:** TRUE if the params are decoded or FALSE if not (the pointer is nullptr, the size is smaller than 6 bytes, the data type or the version is not the one of **Table 6**, or the data ends before the last field of the mask). If FALSE is returned the object is not changed.
 
 Example:
 
 ```cpp
-// Encode data.
-rapidpixel::VStabiliserParams in;
-uint8_t data[1024];
-int size = 0;
-if (!in.encode(data, 1024, size))
-{
-    std::cout << "Can't encode data" << std::endl;
-    return false;
-}
-std::cout << "Encoded data size: " << size << " bytes" << std::endl;
+// Prepare params.
+constexpr int32_t OFFSET_LIMIT{100};
+rapidpixel::VStabiliserParams params{};
+params.xOffsetLimit = OFFSET_LIMIT;
 
-// Decode data.
-rapidpixel::VStabiliserParams out;
-if (!out.decode(data, size))
+// Encode (serialize) all params.
+constexpr size_t BUFFER_SIZE{256U};
+std::array<uint8_t, BUFFER_SIZE> buffer{};
+int32_t size{0};
+if (!params.encode(buffer.data(), static_cast<int32_t>(buffer.size()), size))
 {
-    std::cout << "Can't decode data" << std::endl;
+    std::cerr << "Can't encode params" << std::endl;
     return false;
 }
+
+// Decode (deserialize) params.
+rapidpixel::VStabiliserParams decodedParams{};
+if (!decodedParams.decode(buffer.data(), size))
+{
+    std::cerr << "Can't decode params" << std::endl;
+    return false;
+}
+std::cout << "Horizontal limit: " << decodedParams.xOffsetLimit << std::endl;
+```
+
+Console output:
+
+```bash
+Horizontal limit: 100
 ```
 
 
 
 ## Read params from JSON file and write to JSON file
 
-**VStabiliser** interface class library depends on **ConfigReader** library which provides method to read params from JSON file and to write params to JSON file. The fields **instantXOffset**, **instantYOffset**, **instantAOffset** and **processingTimeMks** are not written to JSON and not read from JSON. If the document can not be read, or a field is missing or has a wrong type, **get(...)** of **ConfigReader** returns false and the params object is not changed. Example of writing and reading params to JSON file:
+The **ConfigReader** library reads the params from a JSON file and writes them to a JSON file. Example:
 
 ```cpp
-// Prepare params.
-rapidpixel::VStabiliserParams in;
-in.scaleFactor = 2;
-in.xOffsetLimit = 100;
-in.yOffsetLimit = 80;
-in.aOffsetLimit = 0.5f;
-in.xFilterCoeff = 0.5f;
-in.yFilterCoeff = 0.5f;
-in.aFilterCoeff = 0.5f;
-in.enable = false;
-in.fps = 25.0f;
-
-// Write params to file.
-rapidpixel::ConfigReader inConfig;
-if (!inConfig.set(in, "VStabiliserParams") ||
-    !inConfig.writeToFile("TestVStabiliserParams.json"))
+// Write params to the file.
+constexpr int32_t OFFSET_LIMIT{100};
+constexpr float FPS{25.0f};
+rapidpixel::VStabiliserParams in{};
+in.xOffsetLimit = OFFSET_LIMIT;
+in.fps = FPS;
+rapidpixel::ConfigReader inConfig{};
+if (!inConfig.set(in, "VStabiliserParams"))
 {
-    std::cout << "Can't write params to file" << std::endl;
+    std::cerr << "Can't copy params to the config reader" << std::endl;
+    return false;
+}
+if (!inConfig.writeToFile("VStabiliserParams.json"))
+{
+    std::cerr << "Can't write params to the file" << std::endl;
     return false;
 }
 
-// Read params from file.
-rapidpixel::ConfigReader outConfig;
-if (!outConfig.readFromFile("TestVStabiliserParams.json"))
+// Read params from the file.
+rapidpixel::ConfigReader outConfig{};
+rapidpixel::VStabiliserParams out{};
+if (!outConfig.readFromFile("VStabiliserParams.json"))
 {
-    std::cout << "Can't open config file" << std::endl;
+    std::cerr << "Can't read the file" << std::endl;
     return false;
 }
-
-rapidpixel::VStabiliserParams out;
 if (!outConfig.get(out, "VStabiliserParams"))
 {
-    std::cout << "Can't read params from file" << std::endl;
+    std::cerr << "Can't read params from the document" << std::endl;
     return false;
 }
+std::cout << "Horizontal limit: " << out.xOffsetLimit << ", frame rate: "
+          << out.fps << std::endl;
 ```
 
-**TestVStabiliserParams.json** will look like:
+Console output:
+
+```bash
+Horizontal limit: 100, frame rate: 25
+```
+
+The file **VStabiliserParams.json** of the example:
 
 ```json
 {
     "VStabiliserParams": {
-        "scaleFactor": 2,
+        "scaleFactor": 1,
         "xOffsetLimit": 100,
-        "yOffsetLimit": 80,
-        "aOffsetLimit": 0.5,
-        "xFilterCoeff": 0.5,
-        "yFilterCoeff": 0.5,
-        "aFilterCoeff": 0.5,
-        "enable": false,
+        "yOffsetLimit": 150,
+        "aOffsetLimit": 10.0,
+        "xFilterCoeff": 0.89999997615814209,
+        "yFilterCoeff": 0.89999997615814209,
+        "aFilterCoeff": 0.89999997615814209,
+        "enable": true,
         "transparentBorder": true,
         "constXOffset": 0,
         "constYOffset": 0,
@@ -961,13 +1043,17 @@ if (!outConfig.get(out, "VStabiliserParams"))
 }
 ```
 
+All fields of the **JSON_READABLE** macro are required. The **get(...)** method of **ConfigReader** returns FALSE and does not change the params object if the section is not in the document, if a field is not in the section or if a value can't be converted to the type of the field. A field of the section which the class does not have is ignored. The values are not checked against any range: the video stabiliser checks them before use. The fields which belong to one video frame are not in the file: **instantXOffset**, **instantYOffset**, **instantAOffset** and **processingTimeMks**.
+
 
 
 # Build and connect to your project
 
+
+
 ## Build stand alone
 
-The repository does not contain sub-repositories. The libraries **VStabiliser** depends on (**Frame** and **ConfigReader**) must be placed in the same folder as **VStabiliser**: copy their folders, for example from the folder **modules** of the RapidPixel SDK. The folder structure must be:
+The repository has no sub-repositories. The libraries which **VStabiliser** depends on (**Frame** and **ConfigReader**) are placed in the same folder as **VStabiliser**: copy their folders, for example from the folder **modules** of the RapidPixel SDK. The structure of the folder:
 
 ```bash
 <work folder>
@@ -976,52 +1062,53 @@ The repository does not contain sub-repositories. The libraries **VStabiliser** 
     ConfigReader
 ```
 
-Typical commands to build the library, the test application and the example:
+The commands to build the library, the test application and the example:
 
 ```bash
 cd VStabiliser
 mkdir build
 cd build
 cmake ..
-make
+cmake --build . --config Release
 ```
 
-On Windows use `cmake --build . --config Release` instead of `make`. If **VStabiliser** is the top-level CMake project, the main CMakeLists.txt file adds the folders ../Frame and ../ConfigReader (in this order) before the library itself. If a folder does not exist CMake stops with an error.
+The applications **VStabiliserParamsTest** and **VStabiliserExample** are in the folder **bin** of the build folder (in the folder **bin/Release** with the Visual Studio generator). When **VStabiliser** is the top-level CMake project, its main **CMakeLists.txt** file adds the folders **../Frame** and **../ConfigReader** before the library. If a folder does not exist, CMake stops with an error.
 
 
 
 ## CMake options
 
-**Table 5** - CMake options of the repository. In the options below ${PARENT} is the prefix defined by the top-level project (empty if **VStabiliser** is the top-level project).
+**Table 7** - CMake options of the repository. **${PARENT}** is the prefix which the top-level project sets (empty if **VStabiliser** is the top-level project).
 
 | Option                              | Default                                           | Description                                                  |
 | ----------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
 | ${PARENT}_VSTABILISER               | ON                                                | Build the library.                                           |
 | ${PARENT}_VSTABILISER_TEST          | ON (stand alone), OFF (included in other project) | Build the test application.                                  |
 | ${PARENT}_VSTABILISER_EXAMPLE       | ON (stand alone), OFF (included in other project) | Build the example.                                           |
-| ${PARENT}_SUBMODULE_CACHE_OVERWRITE | ON                                                | Forced rewriting of the options above in the CMake cache. The top-level project sets it to OFF when it includes **VStabiliser** as a sub-repository. |
+| ${PARENT}_VSTABILISER_FUZZ          | OFF                                               | Build the fuzz targets of the **VStabiliserParams::decode(...)** and **VStabiliser::decodeCommand(...)** methods. With another compiler than Clang on Linux CMake stops with an error. The option is set on the command line. |
+| ${PARENT}_SUBMODULE_CACHE_OVERWRITE | ON                                                | Forced rewriting of the options above, except the option of the fuzz targets, in the CMake cache. The top-level project sets it to OFF when it includes **VStabiliser**. |
 | CMAKE_BUILD_TYPE                    | Release (if not specified)                        | Build type.                                                  |
 
 
 
 ## Connect to your project
 
-If you want connect **VStabiliser** library to your CMake project as source code you can make follow. The library does not add its dependencies when it is included in another project: the project must add **Frame** and **ConfigReader** libraries itself. For example, if your repository has structure:
+The library is connected to a CMake project as source code. For example, your repository has the structure:
 
 ```bash
 CMakeLists.txt
 src
-    CMakeList.txt
+    CMakeLists.txt
     yourLib.h
     yourLib.cpp
 ```
 
-Create folder **3rdparty** in your repository and copy the folders of the libraries **Frame**, **ConfigReader** and **VStabiliser** there (for example from the folder **modules** of the RapidPixel SDK). Structure of your repository:
+Create the folder **3rdparty** in your repository and copy the folders of the libraries **Frame**, **ConfigReader** and **VStabiliser** there (for example from the folder **modules** of the RapidPixel SDK). The structure of your repository with the libraries:
 
 ```bash
 CMakeLists.txt
 src
-    CMakeList.txt
+    CMakeLists.txt
     yourLib.h
     yourLib.cpp
 3rdparty
@@ -1030,7 +1117,7 @@ src
     VStabiliser
 ```
 
-Create CMakeLists.txt file in **3rdparty** folder. CMakeLists.txt should contain:
+When **VStabiliser** is included in another project it does not add the libraries it depends on: your project adds **Frame** and **ConfigReader** by itself. If a library is not added, the build stops with the message of the compiler that the file **Frame.h** or **ConfigReader.h** is not found. Create the file **CMakeLists.txt** in the folder **3rdparty**:
 
 ```cmake
 cmake_minimum_required(VERSION 3.13)
@@ -1058,6 +1145,7 @@ SET(${PARENT}_SUBMODULE_FRAME                           ON  CACHE BOOL "" FORCE)
 if (${PARENT}_SUBMODULE_FRAME)
     SET(${PARENT}_FRAME                                 ON  CACHE BOOL "" FORCE)
     SET(${PARENT}_FRAME_TEST                            OFF CACHE BOOL "" FORCE)
+    SET(${PARENT}_FRAME_EXAMPLE                         OFF CACHE BOOL "" FORCE)
 endif()
 
 SET(${PARENT}_SUBMODULE_CONFIG_READER                   ON  CACHE BOOL "" FORCE)
@@ -1090,12 +1178,12 @@ if (${PARENT}_SUBMODULE_VSTABILISER)
 endif()
 ```
 
-File **3rdparty/CMakeLists.txt** adds the dependencies and the folder **VStabiliser** to your project and excludes test applications and examples from compiling (by default test applications and examples are excluded from compiling if **VStabiliser** is included as sub-repository). The order of the folders in the file does not matter for the build, but the dependencies must be added by your project. If they are not added, the build stops with the error `Frame.h: No such file or directory`. Structure of your repository:
+The file **3rdparty/CMakeLists.txt** adds the folders **Frame**, **ConfigReader** and **VStabiliser** to your project (in this order: **VStabiliser** is added after the libraries it depends on) and switches the test application and the example off. The structure of your repository:
 
 ```bash
 CMakeLists.txt
 src
-    CMakeList.txt
+    CMakeLists.txt
     yourLib.h
     yourLib.cpp
 3rdparty
@@ -1105,81 +1193,294 @@ src
     VStabiliser
 ```
 
-Next you need include folder 3rdparty in main **CMakeLists.txt** file of your repository. Add string at the end of your main **CMakeLists.txt**:
+Add the folder **3rdparty** at the end of the main **CMakeLists.txt** file of your repository:
 
 ```cmake
 add_subdirectory(3rdparty)
 ```
 
-Next you have to include VStabiliser library in your **src/CMakeLists.txt** file:
+Link the library in the file **src/CMakeLists.txt** of your repository:
 
 ```cmake
 target_link_libraries(${PROJECT_NAME} VStabiliser)
 ```
 
-Done!
-
 
 
 # Portability
 
-The encoded params and commands store **int** and **float** values as 4 bytes in the byte order of the host (the byte order is not converted), so the data can be decoded only on a host with the same byte order. The code checks at compile time that **int** and **float** are 4 bytes and that **float** is IEEE 754 binary32. The library has no CPU specific code. It was built and run (little-endian hosts only) with MSVC 2022 (x86-64), GCC 12 and 13 (x86-64), GCC 13 (AArch64) and Clang 15 and 18 (x86-64); the encoded data was identical on all of them.
+The encoded commands and the encoded params have the same bytes on every computer: they do not depend on the byte order of the processor. The library has no code for particular instruction sets.
 
 
 
 # How to make custom implementation
 
-The **VStabiliser** class provides only an interface, data structures, and methods for encoding and decoding commands and params. To create your own implementation of the video stabiliser, you must include the VStabiliser repository in your project (see [Build and connect to your project](#build-and-connect-to-your-project) section). The catalogue **example** (see [Library files](#library-files) section) includes an example of the design of the custom video stabiliser. You must implement all the methods of the VStabiliser interface class. Custom video stabiliser class declaration:
+A video stabiliser is a class which inherits the **VStabiliser** class. It defines all virtual methods of the interface. The folder **example** has a video stabiliser without a stabilisation algorithm: it keeps the parameters, checks the values which come from outside, copies the video frames and shows where the code of the algorithm is placed. The rules for a video stabiliser:
+
+1. The methods **setParam(...)**, **getParam(...)**, **getParams(...)**, **executeCommand(...)**, **getOffsets(...)** and **decodeAndExecuteCommand(...)** can be called from several threads at the same time, also while the **stabilise(...)** method works. The example protects its parameters with a mutex.
+2. The values of **setParam(...)**, **initVStabiliser(...)**, **executeCommand(...)** and **decodeAndExecuteCommand(...)** come from outside: the video stabiliser checks them and returns FALSE for a value which is not valid. The value of a parameter can be NaN or infinity.
+3. The **decodeAndExecuteCommand(...)** method uses the static method [decodeCommand(...)](#decodecommand-method) and calls **executeCommand(...)** or **setParam(...)**.
+4. The **getParams(...)** method returns the values which **getParam(...)** returns.
+5. A command or a parameter which the video stabiliser does not support changes nothing.
+6. The **stabilise(...)** method copies the source video frame to the output video frame if the parameter **MODE** is 0. An instant offset is used for one video frame only.
+
+Declaration of the class of the example (file **example/CustomVStabiliser.h**):
 
 ```cpp
-class CustomVStabiliser: public VStabiliser
+class CustomVStabiliser : public VStabiliser
 {
 public:
 
-    /// Class constructor.
-    CustomVStabiliser();
+    /// Constructor.
+    CustomVStabiliser() = default;
 
-    /// Class destructor.
-    ~CustomVStabiliser() override;
+    /// Destructor.
+    ~CustomVStabiliser() override = default;
 
-    /// Copy and move operations are not available: the class owns a mutex.
+    /// The copy constructor is deleted: the object owns a mutex.
     CustomVStabiliser(const CustomVStabiliser&) = delete;
+
+    /// The move constructor is deleted: the object owns a mutex.
     CustomVStabiliser(CustomVStabiliser&&) = delete;
-    CustomVStabiliser& operator= (const CustomVStabiliser&) = delete;
-    CustomVStabiliser& operator= (CustomVStabiliser&&) = delete;
 
-    /// Get string of current class version.
-    static std::string getVersion();
+    /// The copy assignment operator is deleted: the object owns a mutex.
+    CustomVStabiliser& operator=(const CustomVStabiliser&) = delete;
 
-    /// Init all video stabiliser params by params structure.
-    bool initVStabiliser(const VStabiliserParams& params) override;
+    /// The move assignment operator is deleted: the object owns a mutex.
+    CustomVStabiliser& operator=(CustomVStabiliser&&) = delete;
 
-    /// Set param.
-    bool setParam(VStabiliserParam id, float value) override;
+    /// Get the version of the video stabiliser.
+    [[nodiscard]] static std::string getVersion();
 
-    /// Get param.
-    float getParam(VStabiliserParam id) override;
+    /// Initialize the video stabiliser with a set of params.
+    [[nodiscard]] bool initVStabiliser(
+            const VStabiliserParams& params) override;
 
-    /// Get params.
+    /// Set the value of a param.
+    [[nodiscard]] bool setParam(VStabiliserParam id, float value) override;
+
+    /// Get the value of a param.
+    [[nodiscard]] float getParam(VStabiliserParam id) override;
+
+    /// Get all params.
     void getParams(VStabiliserParams& params) override;
 
-    /// Execute command.
-    bool executeCommand(VStabiliserCommand id, float value = 0.0f) override;
+    /// Execute a command.
+    [[nodiscard]] bool executeCommand(
+            VStabiliserCommand id, float value = 0.0f) override;
 
-    /// Stabilise video frame.
-    bool stabilise(rapidpixel::Frame& src, rapidpixel::Frame& dst) override;
+    /// Stabilise a video frame.
+    [[nodiscard]] bool stabilise(Frame& src, Frame& dst) override;
 
-    /// Get offsets: horizontal, vertical and rotation.
+    /// Get the offsets of the last processed video frame.
     void getOffsets(float& dX, float& dY, float& dA) override;
 
-    /// Decode and execute command.
-    bool decodeAndExecuteCommand(uint8_t* data, int size) override;
-
-private:
-
-    /// Video stabiliser params (default params). Protected by m_paramsMutex.
-    VStabiliserParams m_params;
-    /// Mutex to protect m_params.
-    std::mutex m_paramsMutex;
+    /// Decode a command and execute it.
+    [[nodiscard]] bool decodeAndExecuteCommand(
+            uint8_t* data, int32_t size) override;
 };
+```
+
+
+
+# Example
+
+The example initializes the video stabiliser **CustomVStabiliser** and controls it with the methods of the **VStabiliser** class: it sets a parameter and processes a video frame, and then it does the same with encoded data as a program on another computer does. The file **example/main.cpp**:
+
+```cpp
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <memory>
+#include "CustomVStabiliser.h"
+#include "Frame.h"
+#include "VStabiliser.h"
+
+
+
+namespace
+{
+/// Size of an encoded command, bytes.
+constexpr size_t COMMAND_SIZE{11U};
+/// Size of the buffer for the encoded params, bytes.
+constexpr size_t BUFFER_SIZE{96U};
+/// Width of the video frame in the example, pixels.
+constexpr int32_t FRAME_WIDTH{640};
+/// Height of the video frame in the example, pixels.
+constexpr int32_t FRAME_HEIGHT{480};
+/// Maximum horizontal shift of the image in the example, pixels.
+constexpr float X_OFFSET_LIMIT{100.0f};
+/// Value which is not valid: the maximum shift cannot be negative.
+constexpr float NOT_VALID_LIMIT{-1.0f};
+/// Smoothing coefficient in the example.
+constexpr float FILTER_COEFF{0.5f};
+
+
+
+/// Stabilise a video frame in the same program. Returns true if all calls
+/// succeeded.
+[[nodiscard]] bool stabiliseFrame(rapidpixel::VStabiliser& stabiliser)
+{
+    // Set a param. Every call that can fail is checked.
+    using rapidpixel::VStabiliserParam;
+    if (!stabiliser.setParam(VStabiliserParam::X_OFFSET_LIMIT, X_OFFSET_LIMIT))
+    {
+        std::cerr << "Can't set maximum horizontal shift" << std::endl;
+        return false;
+    }
+
+    // A value outside of the valid range is rejected.
+    if (stabiliser.setParam(VStabiliserParam::X_OFFSET_LIMIT, NOT_VALID_LIMIT))
+    {
+        std::cerr << "Not valid value was accepted" << std::endl;
+        return false;
+    }
+    std::cout << "Maximum horizontal shift: "
+              << stabiliser.getParam(VStabiliserParam::X_OFFSET_LIMIT)
+              << std::endl;
+
+    // Stabilise a video frame. A real program gets the video frames from a
+    // camera.
+    rapidpixel::Frame source{FRAME_WIDTH, FRAME_HEIGHT,
+                             rapidpixel::Fourcc::NV12};
+    rapidpixel::Frame result{};
+    if (!stabiliser.stabilise(source, result))
+    {
+        std::cerr << "Can't process video frame" << std::endl;
+        return false;
+    }
+    float dX{0.0f};
+    float dY{0.0f};
+    float dA{0.0f};
+    stabiliser.getOffsets(dX, dY, dA);
+    std::cout << "Video frame " << result.width << "x" << result.height
+              << ", offsets: " << dX << ", " << dY << ", " << dA << std::endl;
+
+    return true;
+}
+
+
+
+/// Control the video stabiliser from another computer: a command and the params
+/// are sent as data. Returns true if all calls succeeded.
+[[nodiscard]] bool controlRemoteStabiliser(rapidpixel::VStabiliser& stabiliser)
+{
+    // The control program encodes a command which sets a param.
+    std::array<uint8_t, COMMAND_SIZE> command{};
+    int32_t commandSize{0};
+    rapidpixel::VStabiliser::encodeSetParamCommand(
+            command.data(), commandSize,
+            rapidpixel::VStabiliserParam::X_FILTER_COEFF, FILTER_COEFF);
+
+    // The program with the video stabiliser decodes and executes it.
+    if (!stabiliser.decodeAndExecuteCommand(command.data(), commandSize))
+    {
+        std::cerr << "Can't execute command" << std::endl;
+        return false;
+    }
+
+    // It sends the params back. Only the selected fields are encoded: a
+    // default mask excludes the instant offsets.
+    rapidpixel::VStabiliserParams params{};
+    stabiliser.getParams(params);
+    rapidpixel::VStabiliserParamsMask mask{};
+    std::array<uint8_t, BUFFER_SIZE> buffer{};
+    int32_t size{0};
+    if (!params.encode(buffer.data(), static_cast<int32_t>(buffer.size()),
+                       size, &mask))
+    {
+        std::cerr << "Can't encode params" << std::endl;
+        return false;
+    }
+    std::cout << "Encoded params size: " << size << " bytes" << std::endl;
+
+    // The control program decodes the params.
+    rapidpixel::VStabiliserParams receivedParams{};
+    if (!receivedParams.decode(buffer.data(), size))
+    {
+        std::cerr << "Can't decode params" << std::endl;
+        return false;
+    }
+    std::cout << "Horizontal smoothing coefficient: "
+              << receivedParams.xFilterCoeff << std::endl;
+
+    return true;
+}
+
+
+
+/// Run the example. Returns true if all calls of the library succeeded.
+[[nodiscard]] bool runExample()
+{
+    std::cout << "VStabiliser v" << rapidpixel::VStabiliser::getVersion()
+              << std::endl;
+    std::cout << "CustomVStabiliser v"
+              << rapidpixel::CustomVStabiliser::getVersion() << std::endl;
+
+    // A program uses every video stabiliser through the interface class: only
+    // this line depends on the video stabiliser.
+    const std::unique_ptr<rapidpixel::VStabiliser> stabiliser{
+        std::make_unique<rapidpixel::CustomVStabiliser>()};
+    const rapidpixel::VStabiliserParams params{};
+    if (!stabiliser->initVStabiliser(params))
+    {
+        std::cerr << "Can't initialize video stabiliser" << std::endl;
+        return false;
+    }
+
+    bool result{stabiliseFrame(*stabiliser)};
+    if (result)
+    {
+        result = controlRemoteStabiliser(*stabiliser);
+    }
+
+    return result;
+}
+
+
+
+/// Run the application and report an exception. Returns true if the example
+/// finished without an error.
+[[nodiscard]] bool run()
+{
+    bool result{false};
+    try
+    {
+        result = runExample();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Exception: " << error.what() << std::endl;
+    }
+    return result;
+}
+}
+
+
+
+int main()
+{
+    // No exception leaves main(): an error is reported by the exit code.
+    try
+    {
+        return run() ? 0 : 1;
+    }
+    catch (...)
+    {
+        return 1;
+    }
+}
+```
+
+Console output:
+
+```bash
+VStabiliser v2.6.3
+CustomVStabiliser v1.0.1
+Maximum horizontal shift: 100
+Video frame 640x480, offsets: 0, 0, 0
+Encoded params size: 84 bytes
+Horizontal smoothing coefficient: 0.5
 ```
