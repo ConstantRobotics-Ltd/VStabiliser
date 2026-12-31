@@ -1,9 +1,12 @@
 #include "CustomVStabiliser.h"
-#include "CustomVStabiliserVersion.h"
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <mutex>
 #include <string>
+#include "CustomVStabiliserVersion.h"
 #include "Frame.h"
 #include "VStabiliser.h"
 
@@ -11,272 +14,209 @@
 
 namespace
 {
-/// Limit of float values which can be converted to int. 2^31 is exactly
-/// representable as float, so (-LIMIT <= value < LIMIT) is the exact range of
-/// int.
-constexpr float INT_RANGE_LIMIT{2147483648.0f};
-/// The biggest int value. The smallest allowed int value of the params which
-/// can be negative is -INT_MAX_VALUE: the smallest int can not be negated.
-constexpr int INT_MAX_VALUE{std::numeric_limits<int>::max()};
-/// The biggest finite float value. A value above it is infinity.
-constexpr float FLOAT_MAX_VALUE{std::numeric_limits<float>::max()};
-/// The smallest positive float value: used for params which must be positive.
-constexpr float FLOAT_MIN_POSITIVE{std::numeric_limits<float>::min()};
-/// The minimum scale factor: 1 - the original frame size.
-constexpr int MIN_SCALE_FACTOR{1};
-/// The minimum value of the smoothing coefficients: 0 - the constant camera
-/// motion is not compensated.
-constexpr float MIN_FILTER_COEFF{0.0f};
-/// The maximum value of the smoothing coefficients: 1 - no smoothing.
-constexpr float MAX_FILTER_COEFF{1.0f};
-/// The maximum algorithm type: 0 - 2D type 1, 1 - 2D type 2, 2 - 3D.
-constexpr int MAX_TYPE{2};
-/// The maximum logging mode: 3 - file and terminal.
-constexpr int MAX_LOG_MODE{3};
+/// Limit of the float values which can be converted to int32_t: 2^31. The
+/// limit itself does not fit in int32_t, its negative value fits.
+constexpr float INT32_LIMIT{2147483648.0f};
+/// Largest value of an integer param without an upper limit.
+constexpr int32_t NO_MAX{std::numeric_limits<int32_t>::max()};
+/// Smallest value of an integer param without a lower limit. The smallest
+/// number of int32_t is not valid: its negative value does not fit in int32_t.
+constexpr int32_t NO_MIN{-NO_MAX};
+/// Largest type of the algorithm: 3D.
+constexpr int32_t TYPE_MAX{2};
+/// Largest logging mode: file and terminal.
+constexpr int32_t LOG_MODE_MAX{3};
+/// Smallest frame rate: the smallest positive number with full precision.
+constexpr float FPS_MIN{std::numeric_limits<float>::min()};
+/// Limit of the values of a flag: a value below it is rounded to 1 or to 0.
+constexpr float FLAG_LIMIT{2.0f};
+/// Smallest value of a float param without a lower limit: any finite value is
+/// valid.
+constexpr float NO_FLOAT_MIN{std::numeric_limits<float>::lowest()};
+/// Largest value of a float param without an upper limit.
+constexpr float NO_FLOAT_MAX{std::numeric_limits<float>::max()};
+/// Value which getParam(...) returns for an unknown param.
+constexpr float UNKNOWN_PARAM_VALUE{-1.0f};
+/// Number of the integer params which can be set.
+constexpr size_t INTEGER_PARAMS_NUMBER{10U};
+/// Number of the float params which can be set.
+constexpr size_t FLOAT_PARAMS_NUMBER{11U};
 
 
 
-/// Check that the value is inside [minValue, maxValue]. The check is false for
-/// NaN.
-template <class T>
-bool inRange(T value, T minValue, T maxValue)
+/// Description of a param which can be set. Value: type of the field, int32_t
+/// or float.
+template <class Value>
+struct ParamInfo
 {
-    return value >= minValue && value <= maxValue;
-}
+    /// ID of the param.
+    rapidpixel::VStabiliserParam id{rapidpixel::VStabiliserParam::LOG_MODE};
+    /// Field of the params which holds the value.
+    Value rapidpixel::VStabiliserParams::* field{nullptr};
+    /// Smallest valid value.
+    Value minValue{};
+    /// Largest valid value.
+    Value maxValue{};
+};
 
 
 
-/// Convert float param value to int. A conversion of NaN or of a value outside
-/// of the int range is undefined behavior, so such values are rejected. The
-/// condition is written as !(a && b) on purpose: the comparisons are false for
-/// NaN, so NaN is rejected.
-bool toInt(float value, int& result)
+/// Get the table of the integer params. It is the only list of their fields
+/// and valid values: the check of all params, setParam(...) and getParam(...)
+/// use it. The processing time is read only: it is not in the table.
+[[nodiscard]] std::array<ParamInfo<int32_t>, INTEGER_PARAMS_NUMBER>
+getIntegerParams() noexcept
 {
-    if (!(value >= -INT_RANGE_LIMIT && value < INT_RANGE_LIMIT))
+    using Id = rapidpixel::VStabiliserParam;
+    using Params = rapidpixel::VStabiliserParams;
+    return
     {
-        return false;
-    }
-    result = static_cast<int>(value);
-    return true;
+        {
+            {Id::SCALE_FACTOR, &Params::scaleFactor, 1, NO_MAX},
+            {Id::X_OFFSET_LIMIT, &Params::xOffsetLimit, 0, NO_MAX},
+            {Id::Y_OFFSET_LIMIT, &Params::yOffsetLimit, 0, NO_MAX},
+            {Id::CONST_X_OFFSET, &Params::constXOffset, NO_MIN, NO_MAX},
+            {Id::CONST_Y_OFFSET, &Params::constYOffset, NO_MIN, NO_MAX},
+            {Id::INSTANT_X_OFFSET, &Params::instantXOffset, NO_MIN, NO_MAX},
+            {Id::INSTANT_Y_OFFSET, &Params::instantYOffset, NO_MIN, NO_MAX},
+            {Id::TYPE, &Params::type, 0, TYPE_MAX},
+            {Id::LOG_MODE, &Params::logMod, 0, LOG_MODE_MAX},
+            {Id::BACKEND, &Params::backend, NO_MIN, NO_MAX}
+        }
+    };
 }
 
 
 
-/// Assign the param value to the int target if it is an int inside
-/// [minValue, maxValue]. The target is not changed otherwise.
-bool assignInt(int& target, float value, int minValue, int maxValue)
+/// Get the table of the float params.
+[[nodiscard]] std::array<ParamInfo<float>, FLOAT_PARAMS_NUMBER>
+getFloatParams() noexcept
 {
-    int converted{0};
-    if (!toInt(value, converted) || !inRange(converted, minValue, maxValue))
+    using Id = rapidpixel::VStabiliserParam;
+    using Params = rapidpixel::VStabiliserParams;
+    return
     {
-        return false;
-    }
-    target = converted;
-    return true;
+        {
+            {Id::A_OFFSET_LIMIT, &Params::aOffsetLimit, 0.0f, NO_FLOAT_MAX},
+            {Id::X_FILTER_COEFF, &Params::xFilterCoeff, 0.0f, 1.0f},
+            {Id::Y_FILTER_COEFF, &Params::yFilterCoeff, 0.0f, 1.0f},
+            {Id::A_FILTER_COEFF, &Params::aFilterCoeff, 0.0f, 1.0f},
+            {Id::CONST_A_OFFSET, &Params::constAOffset,
+             NO_FLOAT_MIN, NO_FLOAT_MAX},
+            {Id::INSTANT_A_OFFSET, &Params::instantAOffset,
+             NO_FLOAT_MIN, NO_FLOAT_MAX},
+            {Id::CUT_FREQUENCY_HZ, &Params::cutFrequencyHz, 0.0f, NO_FLOAT_MAX},
+            {Id::FPS, &Params::fps, FPS_MIN, NO_FLOAT_MAX},
+            {Id::CUSTOM_1, &Params::custom1, NO_FLOAT_MIN, NO_FLOAT_MAX},
+            {Id::CUSTOM_2, &Params::custom2, NO_FLOAT_MIN, NO_FLOAT_MAX},
+            {Id::CUSTOM_3, &Params::custom3, NO_FLOAT_MIN, NO_FLOAT_MAX}
+        }
+    };
 }
 
 
 
-/// Assign the param value to the float target if it is inside
-/// [minValue, maxValue]. The target is not changed otherwise.
-bool assignFloat(float& target, float value, float minValue, float maxValue)
+/// Find the description of a param in a table. Returns false if the param is
+/// not in the table.
+template <class Value, size_t SIZE>
+[[nodiscard]] bool findParam(
+        const std::array<ParamInfo<Value>, SIZE>& params,
+        rapidpixel::VStabiliserParam id, ParamInfo<Value>& result) noexcept
 {
-    if (!inRange(value, minValue, maxValue))
+    for (const ParamInfo<Value>& param : params)
     {
-        return false;
+        if (param.id == id)
+        {
+            result = param;
+            return true;
+        }
     }
-    target = value;
-    return true;
+    return false;
 }
 
 
 
-/// Assign the param value to the bool target: the value must be 0 or 1. The
-/// target is not changed otherwise.
-bool assignFlag(bool& target, float value)
+/// Check if a value is a valid value of a param. The check is false for NaN.
+template <class Value>
+[[nodiscard]] bool isInRange(
+        Value value, const ParamInfo<Value>& param) noexcept
 {
-    int converted{0};
-    if (!assignInt(converted, value, 0, 1))
-    {
-        return false;
-    }
-    target = converted != 0;
-    return true;
+    return (value >= param.minValue) && (value <= param.maxValue);
 }
 
 
 
-/// Set one param of the params object. The object is not changed if the value
-/// is not valid for the param.
-bool setParamValue(rapidpixel::VStabiliserParams& params,
-                   rapidpixel::VStabiliserParam id, float value)
+/// Check if all fields of a table have valid values.
+template <class Value, size_t SIZE>
+[[nodiscard]] bool areInRange(
+        const rapidpixel::VStabiliserParams& params,
+        const std::array<ParamInfo<Value>, SIZE>& table)
 {
-    switch (id)
-    {
-    case rapidpixel::VStabiliserParam::SCALE_FACTOR:
-    {
-        return assignInt(params.scaleFactor, value,
-                         MIN_SCALE_FACTOR, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::X_OFFSET_LIMIT:
-    {
-        return assignInt(params.xOffsetLimit, value, 0, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::Y_OFFSET_LIMIT:
-    {
-        return assignInt(params.yOffsetLimit, value, 0, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::A_OFFSET_LIMIT:
-    {
-        return assignFloat(params.aOffsetLimit, value, 0.0f, FLOAT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::X_FILTER_COEFF:
-    {
-        return assignFloat(params.xFilterCoeff, value,
-                           MIN_FILTER_COEFF, MAX_FILTER_COEFF);
-    }
-    case rapidpixel::VStabiliserParam::Y_FILTER_COEFF:
-    {
-        return assignFloat(params.yFilterCoeff, value,
-                           MIN_FILTER_COEFF, MAX_FILTER_COEFF);
-    }
-    case rapidpixel::VStabiliserParam::A_FILTER_COEFF:
-    {
-        return assignFloat(params.aFilterCoeff, value,
-                           MIN_FILTER_COEFF, MAX_FILTER_COEFF);
-    }
-    case rapidpixel::VStabiliserParam::MODE:
-    {
-        return assignFlag(params.enable, value);
-    }
-    case rapidpixel::VStabiliserParam::TRANSPARENT_BORDER:
-    {
-        return assignFlag(params.transparentBorder, value);
-    }
-    case rapidpixel::VStabiliserParam::CONST_X_OFFSET:
-    {
-        return assignInt(params.constXOffset, value,
-                         -INT_MAX_VALUE, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::CONST_Y_OFFSET:
-    {
-        return assignInt(params.constYOffset, value,
-                         -INT_MAX_VALUE, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::CONST_A_OFFSET:
-    {
-        return assignFloat(params.constAOffset, value,
-                           -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::INSTANT_X_OFFSET:
-    {
-        return assignInt(params.instantXOffset, value,
-                         -INT_MAX_VALUE, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::INSTANT_Y_OFFSET:
-    {
-        return assignInt(params.instantYOffset, value,
-                         -INT_MAX_VALUE, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::INSTANT_A_OFFSET:
-    {
-        return assignFloat(params.instantAOffset, value,
-                           -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::TYPE:
-    {
-        return assignInt(params.type, value, 0, MAX_TYPE);
-    }
-    case rapidpixel::VStabiliserParam::CUT_FREQUENCY_HZ:
-    {
-        return assignFloat(params.cutFrequencyHz, value,
-                           0.0f, FLOAT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::FPS:
-    {
-        return assignFloat(params.fps, value,
-                           FLOAT_MIN_POSITIVE, FLOAT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::PROCESSING_TIME_MKS:
-    {
-        // Read only parameter.
-        return false;
-    }
-    case rapidpixel::VStabiliserParam::LOG_MODE:
-    {
-        return assignInt(params.logMod, value, 0, MAX_LOG_MODE);
-    }
-    case rapidpixel::VStabiliserParam::BACKEND:
-    {
-        return assignInt(params.backend, value,
-                         -INT_MAX_VALUE, INT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::CUSTOM_1:
-    {
-        return assignFloat(params.custom1, value,
-                           -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::CUSTOM_2:
-    {
-        return assignFloat(params.custom2, value,
-                           -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE);
-    }
-    case rapidpixel::VStabiliserParam::CUSTOM_3:
-    {
-        return assignFloat(params.custom3, value,
-                           -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE);
-    }
-    default:
-    {
-        return false;
-    }
-    }
+    const auto isValid{
+        [&params](const ParamInfo<Value>& param) noexcept
+        {
+            return isInRange(params.*param.field, param);
+        }};
+    return std::all_of(table.begin(), table.end(), isValid);
 }
 
 
 
-/// Check that all values of the params object are valid. The ranges are the
-/// same as in setParamValue(...).
-bool isValid(const rapidpixel::VStabiliserParams& params)
+/// Set an integer param if the value is valid.
+[[nodiscard]] bool setInteger(
+        rapidpixel::VStabiliserParams& params, float value,
+        const ParamInfo<int32_t>& param) noexcept
 {
-    return inRange(params.scaleFactor, MIN_SCALE_FACTOR, INT_MAX_VALUE) &&
-           inRange(params.xOffsetLimit, 0, INT_MAX_VALUE) &&
-           inRange(params.yOffsetLimit, 0, INT_MAX_VALUE) &&
-           inRange(params.aOffsetLimit, 0.0f, FLOAT_MAX_VALUE) &&
-           inRange(params.xFilterCoeff, MIN_FILTER_COEFF, MAX_FILTER_COEFF) &&
-           inRange(params.yFilterCoeff, MIN_FILTER_COEFF, MAX_FILTER_COEFF) &&
-           inRange(params.aFilterCoeff, MIN_FILTER_COEFF, MAX_FILTER_COEFF) &&
-           inRange(params.constXOffset, -INT_MAX_VALUE, INT_MAX_VALUE) &&
-           inRange(params.constYOffset, -INT_MAX_VALUE, INT_MAX_VALUE) &&
-           inRange(params.constAOffset, -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE) &&
-           inRange(params.instantXOffset, -INT_MAX_VALUE, INT_MAX_VALUE) &&
-           inRange(params.instantYOffset, -INT_MAX_VALUE, INT_MAX_VALUE) &&
-           inRange(params.instantAOffset, -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE) &&
-           inRange(params.type, 0, MAX_TYPE) &&
-           inRange(params.cutFrequencyHz, 0.0f, FLOAT_MAX_VALUE) &&
-           inRange(params.fps, FLOAT_MIN_POSITIVE, FLOAT_MAX_VALUE) &&
-           inRange(params.processingTimeMks, 0, INT_MAX_VALUE) &&
-           inRange(params.logMod, 0, MAX_LOG_MODE) &&
-           inRange(params.backend, -INT_MAX_VALUE, INT_MAX_VALUE) &&
-           inRange(params.custom1, -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE) &&
-           inRange(params.custom2, -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE) &&
-           inRange(params.custom3, -FLOAT_MAX_VALUE, FLOAT_MAX_VALUE);
-}
+    // A conversion of NaN or of a value outside of the range of int32_t is
+    // undefined: the value is checked before the conversion. The comparisons
+    // are false for NaN.
+    if ((value >= -INT32_LIMIT) && (value < INT32_LIMIT))
+    {
+        const int32_t number{static_cast<int32_t>(value)};
+        if (isInRange(number, param))
+        {
+            params.*param.field = number;
+            return true;
+        }
+    }
+    return false;
 }
 
 
 
-rapidpixel::CustomVStabiliser::CustomVStabiliser() = default;
+/// Set a float param if the value is valid.
+[[nodiscard]] bool setFloat(
+        rapidpixel::VStabiliserParams& params, float value,
+        const ParamInfo<float>& param) noexcept
+{
+    if (isInRange(value, param))
+    {
+        params.*param.field = value;
+        return true;
+    }
+    return false;
+}
 
 
 
-rapidpixel::CustomVStabiliser::~CustomVStabiliser() = default;
+/// Set a flag. The value is rounded towards zero and must be 0 or 1.
+[[nodiscard]] bool setFlag(bool& flag, float value) noexcept
+{
+    // The comparisons are false for NaN.
+    if ((value > -1.0f) && (value < FLAG_LIMIT))
+    {
+        flag = value >= 1.0f;
+        return true;
+    }
+    return false;
+}
+}
 
 
 
 std::string rapidpixel::CustomVStabiliser::getVersion()
 {
-    return CUSTOM_VSTABILISER_VERSION;
+    return std::string{CUSTOM_VSTABILISER_VERSION};
 }
 
 
@@ -284,14 +224,16 @@ std::string rapidpixel::CustomVStabiliser::getVersion()
 bool rapidpixel::CustomVStabiliser::initVStabiliser(
         const rapidpixel::VStabiliserParams& params)
 {
-    // Check params: they are copied only if all values are valid.
-    if (!isValid(params))
+    // The params are used only if all values are valid.
+    if ((params.processingTimeMks < 0) ||
+        (!areInRange(params, getIntegerParams())) ||
+        (!areInRange(params, getFloatParams())))
     {
         return false;
     }
 
-    // Copy params.
-    const std::lock_guard<std::mutex> lock(m_paramsMutex);
+    const std::lock_guard<std::mutex> lock{m_paramsMutex};
+
     m_params = params;
 
     return true;
@@ -302,120 +244,77 @@ bool rapidpixel::CustomVStabiliser::initVStabiliser(
 bool rapidpixel::CustomVStabiliser::setParam(
         rapidpixel::VStabiliserParam id, float value)
 {
-    const std::lock_guard<std::mutex> lock(m_paramsMutex);
-    return setParamValue(m_params, id, value);
+    const std::lock_guard<std::mutex> lock{m_paramsMutex};
+
+    bool result{false};
+    ParamInfo<int32_t> integerParam{};
+    ParamInfo<float> floatParam{};
+    if (findParam(getIntegerParams(), id, integerParam))
+    {
+        result = setInteger(m_params, value, integerParam);
+    }
+    else if (findParam(getFloatParams(), id, floatParam))
+    {
+        result = setFloat(m_params, value, floatParam);
+    }
+    else if (id == VStabiliserParam::MODE)
+    {
+        result = setFlag(m_params.enable, value);
+    }
+    else if (id == VStabiliserParam::TRANSPARENT_BORDER)
+    {
+        result = setFlag(m_params.transparentBorder, value);
+    }
+    else
+    {
+        // The param is read only or unknown: it is not set.
+    }
+
+    return result;
 }
 
 
 
 float rapidpixel::CustomVStabiliser::getParam(rapidpixel::VStabiliserParam id)
 {
-    const std::lock_guard<std::mutex> lock(m_paramsMutex);
+    const std::lock_guard<std::mutex> lock{m_paramsMutex};
 
-    // Check parameter ID.
+    // Integer params. A value which float cannot represent is rounded.
+    ParamInfo<int32_t> integerParam{};
+    if (findParam(getIntegerParams(), id, integerParam))
+    {
+        return static_cast<float>(m_params.*integerParam.field);
+    }
+
+    // Float params.
+    ParamInfo<float> floatParam{};
+    if (findParam(getFloatParams(), id, floatParam))
+    {
+        return m_params.*floatParam.field;
+    }
+
+    // The other params.
+    float value{UNKNOWN_PARAM_VALUE};
     switch (id)
     {
-    case rapidpixel::VStabiliserParam::SCALE_FACTOR:
-    {
-        return static_cast<float>(m_params.scaleFactor);
-    }
-    case rapidpixel::VStabiliserParam::X_OFFSET_LIMIT:
-    {
-        return static_cast<float>(m_params.xOffsetLimit);
-    }
-    case rapidpixel::VStabiliserParam::Y_OFFSET_LIMIT:
-    {
-        return static_cast<float>(m_params.yOffsetLimit);
-    }
-    case rapidpixel::VStabiliserParam::A_OFFSET_LIMIT:
-    {
-        return m_params.aOffsetLimit;
-    }
-    case rapidpixel::VStabiliserParam::X_FILTER_COEFF:
-    {
-        return m_params.xFilterCoeff;
-    }
-    case rapidpixel::VStabiliserParam::Y_FILTER_COEFF:
-    {
-        return m_params.yFilterCoeff;
-    }
-    case rapidpixel::VStabiliserParam::A_FILTER_COEFF:
-    {
-        return m_params.aFilterCoeff;
-    }
-    case rapidpixel::VStabiliserParam::MODE:
-    {
-        return m_params.enable ? 1.0f : 0.0f;
-    }
-    case rapidpixel::VStabiliserParam::TRANSPARENT_BORDER:
-    {
-        return m_params.transparentBorder ? 1.0f : 0.0f;
-    }
-    case rapidpixel::VStabiliserParam::CONST_X_OFFSET:
-    {
-        return static_cast<float>(m_params.constXOffset);
-    }
-    case rapidpixel::VStabiliserParam::CONST_Y_OFFSET:
-    {
-        return static_cast<float>(m_params.constYOffset);
-    }
-    case rapidpixel::VStabiliserParam::CONST_A_OFFSET:
-    {
-        return m_params.constAOffset;
-    }
-    case rapidpixel::VStabiliserParam::INSTANT_X_OFFSET:
-    {
-        return static_cast<float>(m_params.instantXOffset);
-    }
-    case rapidpixel::VStabiliserParam::INSTANT_Y_OFFSET:
-    {
-        return static_cast<float>(m_params.instantYOffset);
-    }
-    case rapidpixel::VStabiliserParam::INSTANT_A_OFFSET:
-    {
-        return m_params.instantAOffset;
-    }
-    case rapidpixel::VStabiliserParam::TYPE:
-    {
-        return static_cast<float>(m_params.type);
-    }
-    case rapidpixel::VStabiliserParam::CUT_FREQUENCY_HZ:
-    {
-        return m_params.cutFrequencyHz;
-    }
-    case rapidpixel::VStabiliserParam::FPS:
-    {
-        return m_params.fps;
-    }
-    case rapidpixel::VStabiliserParam::PROCESSING_TIME_MKS:
-    {
-        return static_cast<float>(m_params.processingTimeMks);
-    }
-    case rapidpixel::VStabiliserParam::LOG_MODE:
-    {
-        return static_cast<float>(m_params.logMod);
-    }
-    case rapidpixel::VStabiliserParam::BACKEND:
-    {
-        return static_cast<float>(m_params.backend);
-    }
-    case rapidpixel::VStabiliserParam::CUSTOM_1:
-    {
-        return m_params.custom1;
-    }
-    case rapidpixel::VStabiliserParam::CUSTOM_2:
-    {
-        return m_params.custom2;
-    }
-    case rapidpixel::VStabiliserParam::CUSTOM_3:
-    {
-        return m_params.custom3;
-    }
+    case VStabiliserParam::MODE:
+        value = m_params.enable ? 1.0f : 0.0f;
+        break;
+
+    case VStabiliserParam::TRANSPARENT_BORDER:
+        value = m_params.transparentBorder ? 1.0f : 0.0f;
+        break;
+
+    case VStabiliserParam::PROCESSING_TIME_MKS:
+        value = static_cast<float>(m_params.processingTimeMks);
+        break;
+
     default:
-    {
-        return -1.0f;
+        // Unknown ID: the value for an unknown param is returned.
+        break;
     }
-    }
+
+    return value;
 }
 
 
@@ -423,7 +322,8 @@ float rapidpixel::CustomVStabiliser::getParam(rapidpixel::VStabiliserParam id)
 void rapidpixel::CustomVStabiliser::getParams(
         rapidpixel::VStabiliserParams& params)
 {
-    const std::lock_guard<std::mutex> lock(m_paramsMutex);
+    const std::lock_guard<std::mutex> lock{m_paramsMutex};
+
     params = m_params;
 }
 
@@ -432,37 +332,36 @@ void rapidpixel::CustomVStabiliser::getParams(
 bool rapidpixel::CustomVStabiliser::executeCommand(
         rapidpixel::VStabiliserCommand id, float value)
 {
-    const std::lock_guard<std::mutex> lock(m_paramsMutex);
+    const std::lock_guard<std::mutex> lock{m_paramsMutex};
 
-    // Check command ID.
+    bool result{true};
     switch (id)
     {
-    case rapidpixel::VStabiliserCommand::RESET:
-    {
-        return true;
-    }
-    case rapidpixel::VStabiliserCommand::ON:
-    {
-        // After the command the param MODE must be 1.
+    case VStabiliserCommand::RESET:
+        // A real video stabiliser resets its algorithm here.
+        break;
+
+    case VStabiliserCommand::ON:
         m_params.enable = true;
-        return true;
-    }
-    case rapidpixel::VStabiliserCommand::OFF:
-    {
-        // After the command the param MODE must be 0.
+        break;
+
+    case VStabiliserCommand::OFF:
         m_params.enable = false;
-        return true;
-    }
-    case rapidpixel::VStabiliserCommand::HOLD_MSEC:
-    {
-        // The argument is the time in milliseconds.
-        return inRange(value, 0.0f, FLOAT_MAX_VALUE);
-    }
+        break;
+
+    case VStabiliserCommand::HOLD_MSEC:
+        // A real video stabiliser keeps the time here. The comparisons are
+        // false for NaN.
+        result = (value >= 0.0f) && (value <= NO_FLOAT_MAX);
+        break;
+
     default:
-    {
-        return false;
+        // Unknown ID: the command is not executed.
+        result = false;
+        break;
     }
-    }
+
+    return result;
 }
 
 
@@ -470,7 +369,8 @@ bool rapidpixel::CustomVStabiliser::executeCommand(
 bool rapidpixel::CustomVStabiliser::stabilise(
         rapidpixel::Frame& src, rapidpixel::Frame& dst)
 {
-    // Copy frame.
+    // A real video stabiliser checks the video frame and compensates the
+    // motion of the camera here.
     dst = src;
 
     return true;
@@ -480,7 +380,8 @@ bool rapidpixel::CustomVStabiliser::stabilise(
 
 void rapidpixel::CustomVStabiliser::getOffsets(float& dX, float& dY, float& dA)
 {
-    const std::lock_guard<std::mutex> lock(m_paramsMutex);
+    const std::lock_guard<std::mutex> lock{m_paramsMutex};
+
     dX = static_cast<float>(m_params.instantXOffset);
     dY = static_cast<float>(m_params.instantYOffset);
     dA = m_params.instantAOffset;
@@ -489,24 +390,28 @@ void rapidpixel::CustomVStabiliser::getOffsets(float& dX, float& dY, float& dA)
 
 
 bool rapidpixel::CustomVStabiliser::decodeAndExecuteCommand(
-        uint8_t* data, int size)
+        uint8_t* data, int32_t size)
 {
-    // Decode command. The decoder checks the size, the version and the IDs.
-    VStabiliserParam paramId{VStabiliserParam::SCALE_FACTOR};
+    // The decoder checks the pointer, the size, the version and the ID.
     VStabiliserCommand commandId{VStabiliserCommand::RESET};
+    VStabiliserParam paramId{VStabiliserParam::LOG_MODE};
     float value{0.0f};
-    const int result =
-            VStabiliser::decodeCommand(data, size, paramId, commandId, value);
+    const int32_t dataType{
+        VStabiliser::decodeCommand(data, size, paramId, commandId, value)};
 
-    // Execute the decoded command.
-    if (result == 0)
+    bool result{false};
+    if (dataType == 0)
     {
-        return executeCommand(commandId, value);
+        result = executeCommand(commandId, value);
     }
-    if (result == 1)
+    else if (dataType == 1)
     {
-        return setParam(paramId, value);
+        result = setParam(paramId, value);
+    }
+    else
+    {
+        // The data is not a command: nothing is executed.
     }
 
-    return false;
+    return result;
 }
