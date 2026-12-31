@@ -34,6 +34,9 @@ endif()
 ## project configuration
 ################################################################################
 SET(${PARENT}_VSTABILISER                    ON  CACHE BOOL "" ${REWRITE_FORCE})
+# Fuzz targets (test/fuzz): a tool of the tests which needs Clang. The option
+# is never rewritten: it is set to ON only on the command line.
+SET(${PARENT}_VSTABILISER_FUZZ               OFF CACHE BOOL "")
 if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     SET(${PARENT}_VSTABILISER_TEST           OFF CACHE BOOL "" ${REWRITE_FORCE})
     SET(${PARENT}_VSTABILISER_EXAMPLE        OFF CACHE BOOL "" ${REWRITE_FORCE})
@@ -67,4 +70,8 @@ endif()
 
 if (${PARENT}_VSTABILISER_EXAMPLE)
     add_subdirectory(example)
+endif()
+
+if (${PARENT}_VSTABILISER_FUZZ)
+    add_subdirectory(test/fuzz)
 endif()
