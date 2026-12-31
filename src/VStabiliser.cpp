@@ -1,249 +1,560 @@
 #include "VStabiliser.h"
-#include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include "VStabiliserVersion.h"
 
 
 
 namespace
 {
-// Encoded params and commands store int32_t and float fields as raw 4 bytes
-// values (the byte order of the host).
-static_assert(sizeof(float) == 4, "float must be 4 bytes");
+// The encoded data stores a float field as the 4 bytes of its IEEE 754 single
+// precision value.
+static_assert(sizeof(float) == sizeof(uint32_t), "float must be 4 bytes");
 static_assert(std::numeric_limits<float>::is_iec559,
-              "float must be IEEE 754 binary32");
+              "float must be an IEEE 754 type");
 
-/// Size of an int32_t or float value in the encoded data, bytes.
-constexpr int32_t VALUE_SIZE{4};
-/// Size of a bool value in the encoded data, bytes.
-constexpr int32_t FLAG_SIZE{1};
+/// Number of bits in a byte.
+constexpr uint32_t BITS_IN_BYTE{8U};
+/// Bits of one byte in a larger value.
+constexpr uint32_t BYTE_MASK{0xFFU};
 
-// Header of the encoded data (params and commands):
-// [0] - data type, [1] - major version of the library, [2] - minor version of
-// the library.
+/// Data type byte of an encoded command.
+constexpr uint32_t COMMAND_DATA_TYPE{0x00U};
+/// Data type byte of an encoded command which sets a param.
+constexpr uint32_t SET_PARAM_DATA_TYPE{0x01U};
+/// Data type byte of the encoded params.
+constexpr uint32_t PARAMS_DATA_TYPE{0x02U};
+/// Major version of the library in the encoded data. A negative version does
+/// not compile: the braces reject a constant which does not fit.
+constexpr uint32_t DATA_MAJOR_VERSION{VSTABILISER_MAJOR_VERSION};
+/// Minor version of the library in the encoded data.
+constexpr uint32_t DATA_MINOR_VERSION{VSTABILISER_MINOR_VERSION};
+// The version of the library is stored in the encoded data as two bytes.
+static_assert(DATA_MAJOR_VERSION <= BYTE_MASK,
+              "major version must fit in one byte");
+static_assert(DATA_MINOR_VERSION <= BYTE_MASK,
+              "minor version must fit in one byte");
 
-/// Position of the data type in the encoded data.
-constexpr int32_t DATA_TYPE_POS{0};
-/// Position of the major version of the library in the encoded data.
-constexpr int32_t MAJOR_VERSION_POS{1};
-/// Position of the minor version of the library in the encoded data.
-constexpr int32_t MINOR_VERSION_POS{2};
-/// Data type of the encoded action command (COMMAND).
-constexpr uint8_t COMMAND_DATA_TYPE{0x00U};
-/// Data type of the encoded set param command (SET_PARAM).
-constexpr uint8_t SET_PARAM_DATA_TYPE{0x01U};
-/// Data type of the encoded params.
-constexpr uint8_t PARAMS_DATA_TYPE{0x02U};
+/// Position of the data type byte in the encoded data.
+constexpr size_t TYPE_POS{0U};
+/// Position of the major version byte in the encoded data.
+constexpr size_t MAJOR_POS{1U};
+/// Position of the minor version byte in the encoded data.
+constexpr size_t MINOR_POS{2U};
+/// Size of an integer or a float value in the encoded data, bytes.
+constexpr size_t VALUE_SIZE{4U};
+/// Size of a boolean value in the encoded data, bytes.
+constexpr size_t FLAG_SIZE{1U};
 
-// Encoded params: header, 3 bytes of the mask which defines the fields
-// included in the payload, payload (values of the selected fields in the order
-// of the mask bits, the most significant bit of the first mask byte is the
-// first field).
+/// Position of the mask of the fields in the encoded params (one bit per
+/// field, the first field is the most significant bit of the first byte).
+constexpr size_t MASK_POS{3U};
+/// Size of the mask of the fields, bytes.
+constexpr size_t MASK_SIZE{3U};
+/// Number of bits in the mask of the fields.
+constexpr size_t MASK_BITS{MASK_SIZE * BITS_IN_BYTE};
+/// Size of the header of the encoded params: data type, version and mask.
+constexpr size_t HEADER_SIZE{MASK_POS + MASK_SIZE};
+/// Number of boolean fields in the encoded params.
+constexpr size_t FLAGS_NUMBER{2U};
+/// Number of integer and float fields in the encoded params.
+constexpr size_t VALUES_NUMBER{22U};
+/// Number of fields in the encoded params.
+constexpr size_t FIELDS_NUMBER{FLAGS_NUMBER + VALUES_NUMBER};
+static_assert(sizeof(rapidpixel::VStabiliserParamsMask) == FIELDS_NUMBER,
+              "the mask structure must have one flag for every field");
+/// Largest size of the encoded params (all fields encoded), bytes.
+constexpr size_t MAX_SIZE{HEADER_SIZE + (FLAGS_NUMBER * FLAG_SIZE) +
+                          (VALUES_NUMBER * VALUE_SIZE)};
+/// Smallest size of the buffer which the documentation of encode(...) gives.
+constexpr size_t DOCUMENTED_BUFFER_SIZE{96U};
+static_assert(MAX_SIZE == DOCUMENTED_BUFFER_SIZE,
+              "the documented size of the buffer is wrong");
 
-/// Position of the first mask byte in the encoded params.
-constexpr int32_t PARAMS_MASK_POS{3};
-/// Size of the mask in the encoded params, bytes.
-constexpr int32_t PARAMS_MASK_SIZE{3};
-/// Size of the encoded params header: data type, version and mask, bytes.
-constexpr int32_t PARAMS_HEADER_SIZE{PARAMS_MASK_POS + PARAMS_MASK_SIZE};
-/// Number of bits in a mask byte.
-constexpr size_t MASK_BYTE_BITS{8U};
-/// The most significant bit of a mask byte: the bit of the first field of the
-/// byte.
-constexpr uint32_t MASK_FIRST_BIT{0x80U};
-/// Number of fields (one mask bit per field).
-constexpr size_t FIELDS_NUMBER{24U};
-static_assert(FIELDS_NUMBER ==
-              (static_cast<size_t>(PARAMS_MASK_SIZE) * MASK_BYTE_BITS),
-              "every mask bit must be used by a field");
-/// Number of int32_t and float fields.
-constexpr int32_t VALUES_NUMBER{22};
-/// Number of bool fields.
-constexpr int32_t FLAGS_NUMBER{2};
-/// Size of the encoded params with all fields included, bytes. A buffer of
-/// this size is enough for any mask.
-constexpr int32_t PARAMS_MAX_SIZE{
-    PARAMS_HEADER_SIZE + (VALUES_NUMBER * VALUE_SIZE) +
-    (FLAGS_NUMBER * FLAG_SIZE)};
-static_assert(PARAMS_MAX_SIZE == 96, "wrong size of encoded params");
-static_assert((static_cast<size_t>(VALUES_NUMBER) +
-               static_cast<size_t>(FLAGS_NUMBER)) == FIELDS_NUMBER,
-              "wrong number of fields");
+/// Bit of the first field in the mask of the fields.
+constexpr uint64_t FIRST_FIELD_BIT{uint64_t{1U} << (MASK_BITS - 1U)};
 
-// Encoded command: header, command or param ID (int32_t), argument or param
-// value (float).
+/// Bits of the mask of the fields in the data which is encoded without a mask
+/// structure: all fields are encoded, also the instant offsets, whose flags of
+/// a default mask structure are false.
+constexpr uint64_t FULL_MASK{(uint64_t{1U} << MASK_BITS) - 1U};
 
-/// Position of the command or param ID in the encoded command.
-constexpr int32_t COMMAND_ID_POS{3};
-/// Position of the command argument or param value in the encoded command.
-constexpr int32_t COMMAND_VALUE_POS{7};
-/// Size of the encoded command of both types, bytes.
-constexpr int32_t COMMAND_SIZE{11};
-static_assert((COMMAND_VALUE_POS + VALUE_SIZE) == COMMAND_SIZE,
-              "wrong size of encoded command");
+/// Position of the ID in an encoded command.
+constexpr size_t ID_POS{3U};
+/// Position of the value of a param or of the argument of a command in an
+/// encoded command.
+constexpr size_t VALUE_POS{7U};
+/// Size of an encoded command: data type, version, ID and value.
+constexpr size_t COMMAND_SIZE{VALUE_POS + VALUE_SIZE};
+/// Size of an encoded command which the documentation gives.
+constexpr size_t DOCUMENTED_COMMAND_SIZE{11U};
+static_assert(COMMAND_SIZE == DOCUMENTED_COMMAND_SIZE,
+              "the documented size of a command is wrong");
 
-/// The lowest valid command ID.
-constexpr int32_t COMMAND_ID_MIN{
+/// The first ID of the commands.
+constexpr int32_t FIRST_COMMAND_ID{
     static_cast<int32_t>(rapidpixel::VStabiliserCommand::RESET)};
-/// The highest valid command ID. An ID that is not in the range of the enum is
-/// rejected: the implementation must never get an unknown ID from the decoder.
-constexpr int32_t COMMAND_ID_MAX{
+/// The last ID of the commands.
+constexpr int32_t LAST_COMMAND_ID{
     static_cast<int32_t>(rapidpixel::VStabiliserCommand::HOLD_MSEC)};
-/// The lowest valid param ID.
-constexpr int32_t PARAM_ID_MIN{
+/// The first ID of the params.
+constexpr int32_t FIRST_PARAM_ID{
     static_cast<int32_t>(rapidpixel::VStabiliserParam::SCALE_FACTOR)};
-/// The highest valid param ID. An ID that is not in the range of the enum is
-/// rejected.
-constexpr int32_t PARAM_ID_MAX{
+/// The last ID of the params.
+constexpr int32_t LAST_PARAM_ID{
     static_cast<int32_t>(rapidpixel::VStabiliserParam::CUSTOM_3)};
 
+/// Result of decodeCommand(...): a command is decoded.
+constexpr int32_t COMMAND_RESULT{0};
+/// Result of decodeCommand(...): a command which sets a param is decoded.
+constexpr int32_t SET_PARAM_RESULT{1};
+/// Result of decodeCommand(...): the data is not valid.
+constexpr int32_t ERROR_RESULT{-1};
 
 
-/// Location of a VStabiliserParams field in the encoded data.
-struct FieldRef
+
+/// Copy the bytes of a value into a value of another type of the same size:
+/// the conversion between a number and its bits. It is the only function of
+/// the library with reinterpret_cast: a pointer to std::byte may point to the
+/// bytes of any object.
+template <class To, class From>
+[[nodiscard]] To bitCast(const From& value) noexcept
 {
-    /// Pointer to the field of a VStabiliserParams object.
-    void* value{nullptr};
-    /// Size of the field in the encoded data: VALUE_SIZE or FLAG_SIZE.
-    int32_t size{0};
+    static_assert(sizeof(To) == sizeof(From), "sizes must be equal");
+    static_assert(std::is_trivially_copyable_v<From>,
+                  "source type must be trivially copyable");
+    static_assert(std::is_trivially_copyable_v<To>,
+                  "result type must be trivially copyable");
+    To result{};
+    const std::byte* const source{reinterpret_cast<const std::byte*>(&value)};
+    std::byte* const target{reinterpret_cast<std::byte*>(&result)};
+    static_cast<void>(std::copy_n(source, sizeof(To), target));
+    return result;
+}
+
+
+
+/// Get a byte of the data as a 32-bit value. The position must be inside the
+/// data.
+[[nodiscard]] uint32_t loadByte(const uint8_t* data, size_t pos) noexcept
+{
+    return static_cast<uint32_t>(data[pos]);
+}
+
+
+
+/// Get a 32-bit value stored in the data as 4 bytes, the least significant
+/// byte first. The 4 bytes from the position must be inside the data.
+[[nodiscard]] uint32_t loadValue(const uint8_t* data, size_t pos) noexcept
+{
+    return loadByte(data, pos) |
+           (loadByte(data, pos + 1U) << BITS_IN_BYTE) |
+           (loadByte(data, pos + 2U) << (2U * BITS_IN_BYTE)) |
+           (loadByte(data, pos + 3U) << (3U * BITS_IN_BYTE));
+}
+
+
+
+/// Get the mask of the fields from the encoded params: the first byte is the
+/// most significant byte of the mask. The header must be inside the data.
+[[nodiscard]] uint64_t loadMask(const uint8_t* data) noexcept
+{
+    uint64_t mask{0U};
+    for (size_t i{0U}; i < MASK_SIZE; ++i)
+    {
+        mask = (mask << BITS_IN_BYTE) | loadByte(data, MASK_POS + i);
+    }
+    return mask;
+}
+
+
+
+/// Check if the encoded data has the version of this library. The 3 bytes of
+/// the data type and of the version must be inside the data.
+[[nodiscard]] bool hasLibraryVersion(const uint8_t* data) noexcept
+{
+    return (loadByte(data, MAJOR_POS) == DATA_MAJOR_VERSION) &&
+           (loadByte(data, MINOR_POS) == DATA_MINOR_VERSION);
+}
+
+
+
+/// Store the least significant byte of a 32-bit value in the data. The
+/// position must be inside the data.
+void storeByte(uint8_t* data, size_t pos, uint32_t value) noexcept
+{
+    data[pos] = static_cast<uint8_t>(value & BYTE_MASK);
+}
+
+
+
+/// Store a 32-bit value in the data as 4 bytes, the least significant byte
+/// first. The 4 bytes from the position must be inside the data.
+void storeValue(uint8_t* data, size_t pos, uint32_t value) noexcept
+{
+    storeByte(data, pos, value);
+    storeByte(data, pos + 1U, value >> BITS_IN_BYTE);
+    storeByte(data, pos + 2U, value >> (2U * BITS_IN_BYTE));
+    storeByte(data, pos + 3U, value >> (3U * BITS_IN_BYTE));
+}
+
+
+
+/// Store the mask of the fields in the encoded params. The header must be
+/// inside the data.
+void storeMask(uint8_t* data, uint64_t mask) noexcept
+{
+    uint64_t rest{mask};
+    for (size_t i{MASK_SIZE}; i > 0U; --i)
+    {
+        storeByte(data, (MASK_POS + i) - 1U,
+                  static_cast<uint32_t>(rest & BYTE_MASK));
+        rest >>= BITS_IN_BYTE;
+    }
+}
+
+
+
+/// Store the data type and the version of the library in the encoded data.
+/// The 3 bytes must be inside the data.
+void storeType(uint8_t* data, uint32_t dataType) noexcept
+{
+    storeByte(data, TYPE_POS, dataType);
+    storeByte(data, MAJOR_POS, DATA_MAJOR_VERSION);
+    storeByte(data, MINOR_POS, DATA_MINOR_VERSION);
+}
+
+
+
+/// Store a command. The buffer must hold COMMAND_SIZE bytes.
+void storeCommand(
+        uint8_t* data, uint32_t dataType, int32_t id, float value) noexcept
+{
+    storeType(data, dataType);
+    storeValue(data, ID_POS, bitCast<uint32_t>(id));
+    storeValue(data, VALUE_POS, bitCast<uint32_t>(value));
+}
+
+
+
+/// Check if a number is an ID of a command.
+[[nodiscard]] bool isCommandId(int32_t id) noexcept
+{
+    return (id >= FIRST_COMMAND_ID) && (id <= LAST_COMMAND_ID);
+}
+
+
+
+/// Check if a number is an ID of a param.
+[[nodiscard]] bool isParamId(int32_t id) noexcept
+{
+    return (id >= FIRST_PARAM_ID) && (id <= LAST_PARAM_ID);
+}
+
+
+
+/// Call visitor.visit(...) for every field of the params in the order of the
+/// encoded data, which is the order of the bits of the mask. The visitor must
+/// have a method visit(...) for the type of every field. The mask structure
+/// has the fields with the same names, so the same list gives its flags. The
+/// encoder, the decoder and the reader of the mask use this one list: their
+/// order of the fields cannot differ.
+template <class Fields, class Visitor>
+void visitFields(Fields& fields, Visitor& visitor)
+{
+    visitor.visit(fields.scaleFactor);
+    visitor.visit(fields.xOffsetLimit);
+    visitor.visit(fields.yOffsetLimit);
+    visitor.visit(fields.aOffsetLimit);
+    visitor.visit(fields.xFilterCoeff);
+    visitor.visit(fields.yFilterCoeff);
+    visitor.visit(fields.aFilterCoeff);
+    visitor.visit(fields.enable);
+    visitor.visit(fields.transparentBorder);
+    visitor.visit(fields.constXOffset);
+    visitor.visit(fields.constYOffset);
+    visitor.visit(fields.constAOffset);
+    visitor.visit(fields.instantXOffset);
+    visitor.visit(fields.instantYOffset);
+    visitor.visit(fields.instantAOffset);
+    visitor.visit(fields.type);
+    visitor.visit(fields.cutFrequencyHz);
+    visitor.visit(fields.fps);
+    visitor.visit(fields.processingTimeMks);
+    visitor.visit(fields.logMod);
+    visitor.visit(fields.backend);
+    visitor.visit(fields.custom1);
+    visitor.visit(fields.custom2);
+    visitor.visit(fields.custom3);
+}
+
+
+
+/// Reader of a mask structure: collects the flags as the bits of the mask of
+/// the encoded params.
+class MaskReader
+{
+public:
+
+    /// Add the flag of the next field.
+    void visit(bool flag) noexcept
+    {
+        if (flag)
+        {
+            m_mask |= m_bit;
+        }
+        m_bit >>= 1U;
+    }
+
+    /// Get the bits of the mask.
+    [[nodiscard]] uint64_t mask() const noexcept
+    {
+        return m_mask;
+    }
+
+private:
+
+    /// Bits of the fields which were added with true flag.
+    uint64_t m_mask{0U};
+    /// Bit of the next field.
+    uint64_t m_bit{FIRST_FIELD_BIT};
 };
 
 
 
-/// Get the table of VStabiliserParams fields in the order they are stored in
-/// the encoded data (the same order as the bits of the mask).
-[[nodiscard]] std::array<FieldRef, FIELDS_NUMBER> makeFieldTable(
-        rapidpixel::VStabiliserParams& params) noexcept
+/// Encoder of the fields. A field is written if its bit of the mask is set.
+/// The buffer must hold MAX_SIZE bytes: a write cannot leave the buffer with
+/// any mask.
+class FieldEncoder
 {
-    return
+public:
+
+    /// Constructor. data: buffer of at least MAX_SIZE bytes, mask: bits of
+    /// the fields to encode.
+    FieldEncoder(uint8_t* data, uint64_t mask) noexcept
+        : m_data{data}, m_mask{mask}
     {
-        {
-            {&params.scaleFactor, VALUE_SIZE},
-            {&params.xOffsetLimit, VALUE_SIZE},
-            {&params.yOffsetLimit, VALUE_SIZE},
-            {&params.aOffsetLimit, VALUE_SIZE},
-            {&params.xFilterCoeff, VALUE_SIZE},
-            {&params.yFilterCoeff, VALUE_SIZE},
-            {&params.aFilterCoeff, VALUE_SIZE},
-            {&params.enable, FLAG_SIZE},
-            {&params.transparentBorder, FLAG_SIZE},
-            {&params.constXOffset, VALUE_SIZE},
-            {&params.constYOffset, VALUE_SIZE},
-            {&params.constAOffset, VALUE_SIZE},
-            {&params.instantXOffset, VALUE_SIZE},
-            {&params.instantYOffset, VALUE_SIZE},
-            {&params.instantAOffset, VALUE_SIZE},
-            {&params.type, VALUE_SIZE},
-            {&params.cutFrequencyHz, VALUE_SIZE},
-            {&params.fps, VALUE_SIZE},
-            {&params.processingTimeMks, VALUE_SIZE},
-            {&params.logMod, VALUE_SIZE},
-            {&params.backend, VALUE_SIZE},
-            {&params.custom1, VALUE_SIZE},
-            {&params.custom2, VALUE_SIZE},
-            {&params.custom3, VALUE_SIZE}
-        }
-    };
-}
-
-
-
-/// Get the flags of the params mask in the same order as the table of fields.
-[[nodiscard]] std::array<bool, FIELDS_NUMBER> makeMaskFlags(
-        const rapidpixel::VStabiliserParamsMask& mask) noexcept
-{
-    return
-    {
-        {
-            mask.scaleFactor,
-            mask.xOffsetLimit,
-            mask.yOffsetLimit,
-            mask.aOffsetLimit,
-            mask.xFilterCoeff,
-            mask.yFilterCoeff,
-            mask.aFilterCoeff,
-            mask.enable,
-            mask.transparentBorder,
-            mask.constXOffset,
-            mask.constYOffset,
-            mask.constAOffset,
-            mask.instantXOffset,
-            mask.instantYOffset,
-            mask.instantAOffset,
-            mask.type,
-            mask.cutFrequencyHz,
-            mask.fps,
-            mask.processingTimeMks,
-            mask.logMod,
-            mask.backend,
-            mask.custom1,
-            mask.custom2,
-            mask.custom3
-        }
-    };
-}
-
-
-
-/// Get the index of the mask byte (the first mask byte has index 0) which
-/// holds the bit of the field.
-[[nodiscard]] constexpr int32_t maskByteIndex(size_t field) noexcept
-{
-    return static_cast<int32_t>(field / MASK_BYTE_BITS);
-}
-
-
-
-/// Get the bit of the mask byte which belongs to the field. The first field of
-/// a mask byte is the most significant bit.
-[[nodiscard]] constexpr uint8_t maskBit(size_t field) noexcept
-{
-    return static_cast<uint8_t>(MASK_FIRST_BIT >> (field % MASK_BYTE_BITS));
-}
-
-
-
-/// Write the header of the encoded data: data type and version of the library.
-void encodeHeader(uint8_t* data, uint8_t dataType) noexcept
-{
-    data[DATA_TYPE_POS] = dataType;
-    data[MAJOR_VERSION_POS] = VSTABILISER_MAJOR_VERSION;
-    data[MINOR_VERSION_POS] = VSTABILISER_MINOR_VERSION;
-}
-
-
-
-/// Check that the encoded data was made by the library of the same major and
-/// minor version. The data must contain at least the header.
-[[nodiscard]] bool isVersionSupported(const uint8_t* data) noexcept
-{
-    return (data[MAJOR_VERSION_POS] == VSTABILISER_MAJOR_VERSION) &&
-           (data[MINOR_VERSION_POS] == VSTABILISER_MINOR_VERSION);
-}
-
-
-
-/// Encode a command of any type. Nothing is written and the size is 0 if the
-/// pointer is nullptr.
-void encodeCommandData(
-        uint8_t* data, int32_t& size, uint8_t dataType, int32_t id,
-        float value) noexcept
-{
-    size = 0;
-    if (data == nullptr)
-    {
-        return;
     }
 
-    encodeHeader(data, dataType);
-    std::memcpy(&data[COMMAND_ID_POS], &id, sizeof(id));
-    std::memcpy(&data[COMMAND_VALUE_POS], &value, sizeof(value));
-    size = COMMAND_SIZE;
+    /// Encode a boolean field: one byte, 0 or 1.
+    void visit(bool value) noexcept
+    {
+        if (isNextSelected())
+        {
+            storeByte(m_data, m_pos, value ? 1U : 0U);
+            m_pos += FLAG_SIZE;
+        }
+    }
+
+    /// Encode an integer field: 4 bytes of the two's complement value.
+    void visit(int32_t value) noexcept
+    {
+        if (isNextSelected())
+        {
+            storeValue(m_data, m_pos, bitCast<uint32_t>(value));
+            m_pos += VALUE_SIZE;
+        }
+    }
+
+    /// Encode a float field: 4 bytes of the IEEE 754 value.
+    void visit(float value) noexcept
+    {
+        if (isNextSelected())
+        {
+            storeValue(m_data, m_pos, bitCast<uint32_t>(value));
+            m_pos += VALUE_SIZE;
+        }
+    }
+
+    /// Get the size of the encoded data: the header and the written fields.
+    [[nodiscard]] size_t size() const noexcept
+    {
+        return m_pos;
+    }
+
+private:
+
+    /// Check if the next field is selected by the mask and go to its bit.
+    [[nodiscard]] bool isNextSelected() noexcept
+    {
+        const bool selected{(m_mask & m_bit) != 0U};
+        m_bit >>= 1U;
+        return selected;
+    }
+
+    /// Output buffer.
+    uint8_t* m_data;
+    /// Bits of the fields to encode.
+    uint64_t m_mask;
+    /// Bit of the next field.
+    uint64_t m_bit{FIRST_FIELD_BIT};
+    /// Position of the next field in the buffer.
+    size_t m_pos{HEADER_SIZE};
+};
+
+
+
+/// Decoder of the fields. A field which is not selected by the mask is set
+/// to zero. Every field is read only after the check that its bytes are
+/// inside the data.
+class FieldDecoder
+{
+public:
+
+    /// Constructor. data: encoded params, size: size of the data (at least
+    /// HEADER_SIZE bytes), mask: bits of the fields which are in the data.
+    FieldDecoder(const uint8_t* data, size_t size, uint64_t mask) noexcept
+        : m_data{data}, m_size{size}, m_mask{mask}
+    {
+    }
+
+    /// Decode a boolean field. Any non-zero byte is true.
+    void visit(bool& value) noexcept
+    {
+        value = false;
+        if (isNextPresent(FLAG_SIZE))
+        {
+            value = loadByte(m_data, m_pos) != 0U;
+            m_pos += FLAG_SIZE;
+        }
+    }
+
+    /// Decode an integer field.
+    void visit(int32_t& value) noexcept
+    {
+        value = 0;
+        if (isNextPresent(VALUE_SIZE))
+        {
+            value = bitCast<int32_t>(loadValue(m_data, m_pos));
+            m_pos += VALUE_SIZE;
+        }
+    }
+
+    /// Decode a float field.
+    void visit(float& value) noexcept
+    {
+        value = 0.0f;
+        if (isNextPresent(VALUE_SIZE))
+        {
+            value = bitCast<float>(loadValue(m_data, m_pos));
+            m_pos += VALUE_SIZE;
+        }
+    }
+
+    /// Check the result: true if a selected field was not inside the data.
+    [[nodiscard]] bool isFailed() const noexcept
+    {
+        return m_failed;
+    }
+
+private:
+
+    /// Go to the bit of the next field and check if the field can be read:
+    /// it is selected by the mask and its bytes are inside the data. A
+    /// selected field outside the data makes the decoding failed.
+    [[nodiscard]] bool isNextPresent(size_t fieldSize) noexcept
+    {
+        const bool selected{(m_mask & m_bit) != 0U};
+        m_bit >>= 1U;
+        if ((!selected) || m_failed)
+        {
+            return false;
+        }
+
+        // m_pos never exceeds m_size, so the difference does not wrap.
+        if ((m_size - m_pos) < fieldSize)
+        {
+            m_failed = true;
+            return false;
+        }
+
+        return true;
+    }
+
+    /// Encoded params.
+    const uint8_t* m_data;
+    /// Size of the encoded params, bytes.
+    size_t m_size;
+    /// Bits of the fields which are in the data.
+    uint64_t m_mask;
+    /// Bit of the next field.
+    uint64_t m_bit{FIRST_FIELD_BIT};
+    /// Position of the next field in the data.
+    size_t m_pos{HEADER_SIZE};
+    /// Flag: a selected field was not inside the data.
+    bool m_failed{false};
+};
 }
+
+
+
+bool rapidpixel::VStabiliserParams::encode(
+        uint8_t* data, int32_t bufferSize, int32_t& size,
+        rapidpixel::VStabiliserParamsMask* mask) const
+{
+    // Check the buffer: it must hold all fields, so the check does not depend
+    // on the mask and the encoder cannot leave the buffer.
+    size = 0;
+    if ((data == nullptr) || (bufferSize < static_cast<int32_t>(MAX_SIZE)))
+    {
+        return false;
+    }
+
+    // Read the mask. Without the mask structure all fields are encoded.
+    uint64_t maskBits{FULL_MASK};
+    if (mask != nullptr)
+    {
+        MaskReader maskReader{};
+        visitFields(*mask, maskReader);
+        maskBits = maskReader.mask();
+    }
+
+    // Encode the header: data type, version and mask.
+    storeType(data, PARAMS_DATA_TYPE);
+    storeMask(data, maskBits);
+
+    // Encode the fields selected by the mask.
+    FieldEncoder encoder{data, maskBits};
+    visitFields(*this, encoder);
+    // The encoder writes at most MAX_SIZE bytes: the size fits in int32_t.
+    size = static_cast<int32_t>(encoder.size());
+
+    return true;
+}
+
+
+
+bool rapidpixel::VStabiliserParams::decode(uint8_t* data, int32_t dataSize)
+{
+    // Check the pointer and the size: the header must be complete.
+    if ((data == nullptr) || (dataSize < static_cast<int32_t>(HEADER_SIZE)))
+    {
+        return false;
+    }
+
+    // Check the data type and the version.
+    if ((loadByte(data, TYPE_POS) != PARAMS_DATA_TYPE) ||
+        (!hasLibraryVersion(data)))
+    {
+        return false;
+    }
+
+    // Decode into a temporary object: this object is changed only if the
+    // whole data is valid.
+    VStabiliserParams result{};
+    FieldDecoder decoder{data, static_cast<size_t>(dataSize), loadMask(data)};
+    visitFields(result, decoder);
+    if (decoder.isFailed())
+    {
+        return false;
+    }
+    *this = result;
+
+    return true;
 }
 
 
@@ -255,137 +566,18 @@ std::string rapidpixel::VStabiliser::getVersion()
 
 
 
-bool rapidpixel::VStabiliserParams::encode(
-        uint8_t* data, int32_t bufferSize, int32_t& size,
-        rapidpixel::VStabiliserParamsMask* mask)
-{
-    // The size is 0 if params are not encoded.
-    size = 0;
-
-    // Check the pointer and the buffer size. The buffer must be able to hold
-    // params with all fields even if the mask excludes some of them.
-    if ((data == nullptr) || (bufferSize < PARAMS_MAX_SIZE))
-    {
-        return false;
-    }
-
-    // Encode header.
-    encodeHeader(data, PARAMS_DATA_TYPE);
-
-    // Encode mask. All fields are encoded if the mask is not set.
-    std::array<bool, FIELDS_NUMBER> selected{};
-    if (mask == nullptr)
-    {
-        selected.fill(true);
-    }
-    else
-    {
-        selected = makeMaskFlags(*mask);
-    }
-    std::memset(&data[PARAMS_MASK_POS], 0, PARAMS_MASK_SIZE);
-    for (size_t i{0U}; i < FIELDS_NUMBER; ++i)
-    {
-        if (selected[i])
-        {
-            uint8_t& maskByte{data[PARAMS_MASK_POS + maskByteIndex(i)]};
-            maskByte = static_cast<uint8_t>(maskByte | maskBit(i));
-        }
-    }
-
-    // Encode selected fields.
-    const std::array<FieldRef, FIELDS_NUMBER> fields{makeFieldTable(*this)};
-    int32_t pos{PARAMS_HEADER_SIZE};
-    for (size_t i{0U}; i < FIELDS_NUMBER; ++i)
-    {
-        if (!selected[i])
-        {
-            continue;
-        }
-
-        const FieldRef& field{fields[i]};
-        if (field.size == FLAG_SIZE)
-        {
-            data[pos] = *static_cast<const bool*>(field.value) ? 0x01 : 0x00;
-        }
-        else
-        {
-            std::memcpy(&data[pos], field.value, VALUE_SIZE);
-        }
-        pos += field.size;
-    }
-
-    size = pos;
-
-    return true;
-}
-
-
-
-bool rapidpixel::VStabiliserParams::decode(uint8_t* data, int32_t dataSize)
-{
-    // Check the pointer and the size (the header must be complete).
-    if ((data == nullptr) || (dataSize < PARAMS_HEADER_SIZE))
-    {
-        return false;
-    }
-
-    // Check data type.
-    if (data[DATA_TYPE_POS] != PARAMS_DATA_TYPE)
-    {
-        return false;
-    }
-
-    // Check version.
-    if (!isVersionSupported(data))
-    {
-        return false;
-    }
-
-    // Decode into a temporary object: this object is changed only if the
-    // whole data is valid. Fields not selected by the mask are set to zero.
-    VStabiliserParams result{};
-    const std::array<FieldRef, FIELDS_NUMBER> fields{makeFieldTable(result)};
-    int32_t pos{PARAMS_HEADER_SIZE};
-    for (size_t i{0U}; i < FIELDS_NUMBER; ++i)
-    {
-        const FieldRef& field{fields[i]};
-        const bool isEncoded{
-            (data[PARAMS_MASK_POS + maskByteIndex(i)] & maskBit(i)) != 0};
-        if (!isEncoded)
-        {
-            std::memset(field.value, 0, static_cast<size_t>(field.size));
-            continue;
-        }
-
-        // Check that the field is inside the data (pos <= dataSize here).
-        if ((dataSize - pos) < field.size)
-        {
-            return false;
-        }
-        if (field.size == FLAG_SIZE)
-        {
-            *static_cast<bool*>(field.value) = data[pos] != 0x00;
-        }
-        else
-        {
-            std::memcpy(field.value, &data[pos], VALUE_SIZE);
-        }
-        pos += field.size;
-    }
-
-    *this = result;
-
-    return true;
-}
-
-
-
 void rapidpixel::VStabiliser::encodeSetParamCommand(
         uint8_t* data, int32_t& size, rapidpixel::VStabiliserParam id,
         float value)
 {
-    encodeCommandData(data, size, SET_PARAM_DATA_TYPE,
-                      static_cast<int32_t>(id), value);
+    size = 0;
+    if (data == nullptr)
+    {
+        return;
+    }
+
+    storeCommand(data, SET_PARAM_DATA_TYPE, static_cast<int32_t>(id), value);
+    size = static_cast<int32_t>(COMMAND_SIZE);
 }
 
 
@@ -394,8 +586,14 @@ void rapidpixel::VStabiliser::encodeCommand(
         uint8_t* data, int32_t& size, rapidpixel::VStabiliserCommand id,
         float value)
 {
-    encodeCommandData(data, size, COMMAND_DATA_TYPE,
-                      static_cast<int32_t>(id), value);
+    size = 0;
+    if (data == nullptr)
+    {
+        return;
+    }
+
+    storeCommand(data, COMMAND_DATA_TYPE, static_cast<int32_t>(id), value);
+    size = static_cast<int32_t>(COMMAND_SIZE);
 }
 
 
@@ -404,47 +602,35 @@ int32_t rapidpixel::VStabiliser::decodeCommand(
         uint8_t* data, int32_t size, rapidpixel::VStabiliserParam& paramId,
         rapidpixel::VStabiliserCommand& commandId, float& value)
 {
-    // Check the pointer and the size. Commands of both types have the same
-    // fixed size, so any other size is an error.
-    if ((data == nullptr) || (size != COMMAND_SIZE))
+    // Check the pointer, the size (it is fixed) and the version.
+    if ((data == nullptr) || (size != static_cast<int32_t>(COMMAND_SIZE)) ||
+        (!hasLibraryVersion(data)))
     {
-        return -1;
+        return ERROR_RESULT;
     }
 
-    // Check version.
-    if (!isVersionSupported(data))
+    // Check the data type and the ID before the output arguments are changed:
+    // a number which is not an ID must not reach a video stabiliser.
+    const uint32_t dataType{loadByte(data, TYPE_POS)};
+    const int32_t id{bitCast<int32_t>(loadValue(data, ID_POS))};
+    int32_t result{ERROR_RESULT};
+    if ((dataType == COMMAND_DATA_TYPE) && isCommandId(id))
     {
-        return -1;
+        commandId = static_cast<VStabiliserCommand>(id);
+        result = COMMAND_RESULT;
+    }
+    else if ((dataType == SET_PARAM_DATA_TYPE) && isParamId(id))
+    {
+        paramId = static_cast<VStabiliserParam>(id);
+        result = SET_PARAM_RESULT;
+    }
+    else
+    {
+        // The data is not a command of this library.
+        return ERROR_RESULT;
     }
 
-    // Extract data.
-    int32_t rawId{0};
-    float argument{0.0f};
-    std::memcpy(&rawId, &data[COMMAND_ID_POS], sizeof(rawId));
-    std::memcpy(&argument, &data[COMMAND_VALUE_POS], sizeof(argument));
+    value = bitCast<float>(loadValue(data, VALUE_POS));
 
-    // Check command type and the range of the ID. The output arguments are
-    // changed only if the command is valid.
-    if (data[DATA_TYPE_POS] == COMMAND_DATA_TYPE)
-    {
-        if ((rawId < COMMAND_ID_MIN) || (rawId > COMMAND_ID_MAX))
-        {
-            return -1;
-        }
-        commandId = static_cast<VStabiliserCommand>(rawId);
-        value = argument;
-        return 0;
-    }
-    if (data[DATA_TYPE_POS] == SET_PARAM_DATA_TYPE)
-    {
-        if ((rawId < PARAM_ID_MIN) || (rawId > PARAM_ID_MAX))
-        {
-            return -1;
-        }
-        paramId = static_cast<VStabiliserParam>(rawId);
-        value = argument;
-        return 1;
-    }
-
-    return -1;
+    return result;
 }

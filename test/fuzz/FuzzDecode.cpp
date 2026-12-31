@@ -45,7 +45,7 @@ void require(bool property) noexcept
 
 /// Encode all fields of the params.
 [[nodiscard]] EncodedParams encodeAll(
-        rapidpixel::VStabiliserParams& params)
+        const rapidpixel::VStabiliserParams& params)
 {
     EncodedParams encoded{};
     require(params.encode(encoded.data.data(),
