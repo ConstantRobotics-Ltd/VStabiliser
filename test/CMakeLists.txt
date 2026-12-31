@@ -19,6 +19,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Standard C++ only (no compiler extensions)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# Position independent code: the executable can be loaded at a random address
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # creating output directory architecture in accordance with GNU guidelines
 set(BINARY_DIR "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${BINARY_DIR}/bin")
@@ -47,18 +49,14 @@ endif()
 ################################################################################
 target_link_libraries(${PROJECT_NAME} VStabiliser)
 
-# Headers of the dependencies are third-party code for this target: their
-# warnings are not reported
-foreach(DEPENDENCY Frame ConfigReader)
-    if (TARGET ${DEPENDENCY})
-        target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
-            $<TARGET_PROPERTY:${DEPENDENCY},INTERFACE_INCLUDE_DIRECTORIES>)
-    endif()
-endforeach()
-
 include(CheckCXXCompilerFlag)
 include(CMakePushCheckState)
-if (MSVC)
+if(MSVC)
+    # The warning level of the target is /W4. The flags of the project can
+    # hold another level (a project which requires a CMake version below 3.15
+    # gets /W3), and two levels in one command give the warning D9025. The
+    # other level is removed from the flags in the scope of this folder only.
+    string(REGEX REPLACE "(^| )[/-]W[0-4]( |$)" " " CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
     # All warnings, standard conformance, security checks, stack cookies and
     # control flow guard
     target_compile_options(${PROJECT_NAME} PRIVATE /W4 /permissive- /sdl /GS /guard:cf)
@@ -71,10 +69,10 @@ else()
         -Woverloaded-virtual -Wdouble-promotion -Wimplicit-fallthrough
         -Wmissing-declarations -Wundef -Wextra-semi
         -Wzero-as-null-pointer-constant)
-    if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(${PROJECT_NAME} PRIVATE -Wdocumentation)
     endif()
-    if (NOT WIN32)
+    if(NOT WIN32)
         # Stack protector and hardened libc calls (optimized builds only)
         target_compile_options(${PROJECT_NAME} PRIVATE -fstack-protector-strong
             "$<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=2>")
@@ -82,8 +80,8 @@ else()
         # pointer authentication and branch target identification), if the
         # compiler supports them for the target
         set(HARDENING_FLAGS -fstack-clash-protection -fcf-protection=full)
-        if (CMAKE_SYSTEM_PROCESSOR MATCHES "^([Aa][Aa][Rr][Cc][Hh]64|[Aa][Rr][Mm])")
-            # Clang on x86 accepts this option in the check but warns on every use
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^([Aa][Aa][Rr][Cc][Hh]64|[Aa][Rr][Mm])")
+            # The option exists only for ARM processors
             list(APPEND HARDENING_FLAGS -mbranch-protection=standard)
         endif()
         # The check uses -Werror: a flag which the compiler accepts but does
@@ -97,13 +95,14 @@ else()
             set(CMAKE_REQUIRED_FLAGS -Werror)
             check_cxx_compiler_flag(${FLAG} ${FLAG_VAR})
             cmake_pop_check_state()
-            if (${FLAG_VAR})
+            if(${FLAG_VAR})
                 target_compile_options(${PROJECT_NAME} PRIVATE ${FLAG})
             endif()
         endforeach()
     endif()
-    if (UNIX AND NOT APPLE)
-        # Full RELRO and non-executable stack for an executable
-        target_link_options(${PROJECT_NAME} PRIVATE -Wl,-z,relro,-z,now,-z,noexecstack)
+    if(UNIX AND NOT APPLE)
+        # Position independent executable, full RELRO and non-executable stack
+        target_link_options(${PROJECT_NAME} PRIVATE -pie
+            -Wl,-z,relro,-z,now,-z,noexecstack)
     endif()
 endif()

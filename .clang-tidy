@@ -1,0 +1,127 @@
+---
+# Static analysis configuration of the RapidPixel SDK (clang-tidy 18).
+# The file is the same in every repository: it is copied from the library
+# template and is not changed. The rules are described in the Coding
+# Standards, page Verification.
+Checks:
+  - '-*'
+  - 'bugprone-*'
+  - 'cert-*'
+  - 'clang-analyzer-*'
+  - 'concurrency-*'
+  - 'cppcoreguidelines-*'
+  - 'google-explicit-constructor'
+  - 'google-global-names-in-headers'
+  - 'google-readability-casting'
+  - 'google-runtime-int'
+  - 'hicpp-exception-baseclass'
+  - 'hicpp-multiway-paths-covered'
+  - 'hicpp-no-assembler'
+  - 'hicpp-signed-bitwise'
+  - 'misc-*'
+  - 'modernize-*'
+  - 'performance-*'
+  - 'portability-*'
+  - 'readability-*'
+  # The order of parameters follows the existing interfaces of the SDK.
+  - '-bugprone-easily-swappable-parameters'
+  # do-while loops are allowed.
+  - '-cppcoreguidelines-avoid-do-while'
+  # The same check runs as readability-magic-numbers with the options below.
+  - '-cppcoreguidelines-avoid-magic-numbers'
+  # The version of a repository is published as macros (PRJ-302).
+  - '-cppcoreguidelines-macro-to-enum'
+  - '-modernize-macro-to-enum'
+  # The same check runs as misc-non-private-member-variables-in-classes
+  # with the option below.
+  - '-cppcoreguidelines-non-private-member-variables-in-classes'
+  # The check asks for the gsl library, which the SDK does not use.
+  - '-cppcoreguidelines-pro-bounds-constant-array-index'
+  # Interfaces of the SDK pass buffers as a pointer and a size. Access to
+  # them is covered by the security rules, the sanitizers and the fuzzing.
+  - '-cppcoreguidelines-pro-bounds-pointer-arithmetic'
+  # reinterpret_cast is limited by LNG-402, which allows the cast to a
+  # pointer to bytes. The check cannot tell the allowed form.
+  - '-cppcoreguidelines-pro-type-reinterpret-cast'
+  # The type of a variable is written in its declaration (LNG-302).
+  - '-modernize-use-auto'
+  # The return type is written before the name of the function.
+  - '-modernize-use-trailing-return-type'
+  # Test and example applications print line by line: every line is
+  # flushed.
+  - '-performance-avoid-endl'
+  # The underlying type of an enumeration is int32_t (LNG-203).
+  - '-performance-enum-size'
+  # A parameter which a function must have and does not use has no name
+  # (LNG-104).
+  - '-readability-named-parameter'
+  # Every data member has an initializer, also a member with a default
+  # constructor (LNG-303).
+  - '-readability-redundant-member-init'
+WarningsAsErrors: '*'
+FormatStyle: none
+CheckOptions:
+  bugprone-narrowing-conversions.PedanticMode: true
+  bugprone-narrowing-conversions.WarnOnEquivalentBitWidth: true
+  cppcoreguidelines-narrowing-conversions.PedanticMode: true
+  cppcoreguidelines-narrowing-conversions.WarnOnEquivalentBitWidth: true
+  cppcoreguidelines-macro-usage.AllowedRegexp: '^[A-Z0-9_]+_VERSION$'
+  hicpp-signed-bitwise.IgnorePositiveIntegerLiterals: false
+  misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
+  readability-function-cognitive-complexity.Threshold: 25
+  readability-function-size.LineThreshold: 100
+  readability-function-size.StatementThreshold: 60
+  readability-function-size.BranchThreshold: 20
+  readability-function-size.ParameterThreshold: 6
+  readability-function-size.NestingThreshold: 4
+  readability-identifier-length.MinimumVariableNameLength: 2
+  readability-identifier-length.MinimumParameterNameLength: 2
+  readability-identifier-length.MinimumLoopCounterNameLength: 2
+  readability-identifier-length.MinimumExceptionNameLength: 2
+  readability-identifier-length.IgnoredVariableNames: ''
+  readability-identifier-length.IgnoredParameterNames: ''
+  readability-identifier-length.IgnoredLoopCounterNames: '^[ijk]$'
+  readability-identifier-length.IgnoredExceptionVariableNames: ''
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.TypeTemplateParameterCase: CamelCase
+  readability-identifier-naming.ValueTemplateParameterCase: UPPER_CASE
+  readability-identifier-naming.FunctionCase: camelBack
+  readability-identifier-naming.FunctionIgnoredRegexp: '^LLVMFuzzerTestOneInput$'
+  readability-identifier-naming.MethodCase: camelBack
+  readability-identifier-naming.ParameterCase: camelBack
+  readability-identifier-naming.VariableCase: camelBack
+  # The only variables outside of a function are those of the permits
+  # PERMIT-03 and PERMIT-06 (LNG-304): they have the prefix g_ (STY-201).
+  readability-identifier-naming.GlobalVariableCase: camelBack
+  readability-identifier-naming.GlobalVariablePrefix: g_
+  readability-identifier-naming.MemberCase: camelBack
+  # A static data member of a class is always a constant (LNG-304): it
+  # has capital letters and no prefix (STY-201). A static data member
+  # which is not a constant gets a finding when its name has another
+  # form.
+  readability-identifier-naming.ClassMemberCase: UPPER_CASE
+  readability-identifier-naming.PrivateMemberCase: camelBack
+  readability-identifier-naming.PrivateMemberPrefix: m_
+  readability-identifier-naming.ProtectedMemberCase: camelBack
+  readability-identifier-naming.ProtectedMemberPrefix: m_
+  readability-identifier-naming.ConstexprVariableCase: UPPER_CASE
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.StaticConstantCase: UPPER_CASE
+  readability-identifier-naming.ClassConstantCase: UPPER_CASE
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.ScopedEnumConstantCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  # The names which the C++ standard library defines for a container and
+  # for an iterator keep their form (STY-201). The list is closed.
+  readability-identifier-naming.ClassIgnoredRegexp: '^(iterator|const_iterator)$'
+  readability-identifier-naming.StructIgnoredRegexp: '^(iterator|const_iterator)$'
+  readability-identifier-naming.TypeAliasIgnoredRegexp: '^(iterator|const_iterator|iterator_category|value_type|difference_type|pointer|reference)$'
+  readability-identifier-naming.MethodIgnoredRegexp: '^push_back$'
+  readability-magic-numbers.IgnoredIntegerValues: '1;2;3;4'
+  readability-magic-numbers.IgnoredFloatingPointValues: '1.0'
+  readability-magic-numbers.IgnorePowersOf2IntegerValues: false
+  readability-uppercase-literal-suffix.NewSuffixes: 'L;LL;U;UL;ULL;f'
